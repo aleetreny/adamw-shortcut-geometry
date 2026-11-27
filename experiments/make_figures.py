@@ -141,13 +141,14 @@ def fig_sweep(e1, e2, geom):
     al = A.matched(e1, tau, metric="sc_align_mean_abs").groupby(["k", "method"])["sc_align_mean_abs"].mean().unstack()
     rad = A.matched(e1[e1["method"] == "Box"], tau, metric="param").groupby("k")["param"].mean()
     bx.plot(ks, al["SGD"].loc[ks].to_numpy(), color=COL["SGD"], lw=1.3, marker="o", ms=3.0,
-            markeredgecolor="white", markeredgewidth=0.4, label=r"$\ell_2$ families", zorder=3)
+            markeredgecolor="white", markeredgewidth=0.4, label="SGD+L2", zorder=3)
+    bx.plot(ks, al["Adam"].loc[ks].to_numpy(), color=COL["Adam"], lw=1.0, ls=(0, (4, 2)), label="Adam+L2", zorder=2)
     bx.plot(ks, al["AdamW"].loc[ks].to_numpy(), color=COL["AdamW"], lw=1.3, marker="s", ms=3.0,
             markeredgecolor="white", markeredgewidth=0.4, label="AdamW", zorder=3)
     bx.plot(ks, al["Box"].loc[ks].to_numpy(), color=COL["Box"], lw=1.3, marker="^", ms=3.4,
             markeredgecolor="white", markeredgewidth=0.4, label=r"$\ell_\infty$ box", zorder=3)
-    bx.plot(ks, rad.loc[ks].to_numpy() * np.sqrt(ks), color=COL["Box"], lw=0.9, ls=(0, (3, 2)),
-            label=r"box cap $B\sqrt{k}$", zorder=2)
+    bx.plot(ks, rad.loc[ks].to_numpy() * np.sqrt(ks), color=COL["Box"], lw=0.9, ls=(0, (3, 2)), zorder=2)
+    bx.text(78, 0.192, r"box cap $B\sqrt{k}$", color=INK2, fontsize=6.3, ha="left", va="top")
     bx.set_xscale("log", base=2)
     bx.set_xticks([1, 4, 16, 64, 196])
     bx.set_xticklabels(["1", "4", "16", "64", "196"])

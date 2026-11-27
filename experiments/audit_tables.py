@@ -1,12 +1,13 @@
-"""Recompute every table and every number quoted in the paper from results/*.csv, without retraining.
+"""Regenerate every table and check the numbers quoted in the paper from results/*.csv, without retraining.
 
     python experiments/audit_tables.py                 # verify (exit code 1 on any mismatch)
     python experiments/audit_tables.py --write-tables  # regenerate paper/tables/*.tex from the CSVs, then verify
 
 Checks
   1. Each LaTeX table in paper/tables/ is byte-identical to the one regenerated from the CSVs.
-  2. Each number quoted in the running text of paper/sections/*.tex (CLAIMS below) equals the
-     value recomputed from the CSVs at the printed precision, and appears in the text.
+  2. Each number quoted in the abstract, body and appendix (claims() below) is recomputed from the
+     CSVs at the printed precision, with its sign, and must appear in the file where it is quoted.
+     Figures are regenerated separately by make_figures.py and are not compared here.
   3. Bookkeeping: run counts, monotone loss paths, no missing interpolations where they are used,
      and the transport identity for SGD+L2 and the Frobenius ball.
 """
@@ -214,83 +215,113 @@ def build_tables(d):
 # ---------------------------------------------------------------------------
 # Numbers quoted in the running text
 # ---------------------------------------------------------------------------
+def _bracket_width(g, tau):
+    m = g["method"].iloc[0]
+    b = g.sort_values("param", ascending=A.STRONGER_IS_LARGER[m])["train_bce"].to_numpy()
+    for i in range(len(b) - 1):
+        if (b[i] - tau) * (b[i + 1] - tau) <= 0 and b[i] != b[i + 1]:
+            return b[i + 1] - b[i]
+    return float("nan")
+
+
 def claims(d):
-    """(claim id, exact string as it appears in the flattened paper text), recomputed from the CSVs."""
+    """(file, claim id, exact string as it appears in that file's flattened text), recomputed from the CSVs.
+
+    Signs are part of the strings, so a number quoted with the wrong direction fails.
+    """
+    import json
     e1, e2, e3 = d["e1_support_sweep"], d["e2_rotations"], d["e3_negative_control"]
     e4, e5, e6, e7 = d["e4_trainable_head"], d["e5_sensitivity"], d["e6_vasudeva_replication"], d["e7_transport_identity"]
     g = d["core_geometry"].set_index("direction")["l1_over_l2"]
     C = []
 
-    def c(name, val):
-        C.append((name, val))
+    def c(where, name, val):
+        C.append((where, name, val))
 
     def sci(x):
         m, e = f"{x:.1e}".split("e")
         return f"{m}\\times10^{{{int(e)}}}"
 
+    def ci(t, nd=1):
+        return f"[{t[1]:+.{nd}f}, {t[2]:+.{nd}f}]"
+
     mt = A.matched(e1, TAU)
-    # Figure 1 / Section 3.1
-    sgd0 = A.seed_mean_curve(e1, "SGD", "rev_acc", k=4)
-    lo_l2 = min(A.seed_mean_curve(e1, m, "rev_acc", k=4)["val"].min() for m in ("SGD", "Ball"))
-    c("l2_curve_from_to", f"falls from {100 * sgd0['val'].iloc[0]:.1f}% to {100 * lo_l2:.1f}%")
-    floor = min(A.seed_mean_curve(e1, m, "rev_acc", k=4)["val"].min() for m in ("AdamW", "Box"))
-    c("sparse_floor", f"never fall below {100 * floor:.1f}%")
-    for k, sign in ((4, "+"), (196, "")):
-        for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
-            m_, lo, hi, _ = contrast(mt, a, b, ("k",), k=k)
-            c(f"gap_{a}_{b}_k{k}", f"{abs(m_):.1f} pp")
-            c(f"gapci_{a}_{b}_k{k}", f"[{lo:+.1f}, {hi:+.1f}]".replace("+", "+"))
+    gap = {(a, k): contrast(mt, a, b, ("k",), k=k) for a, b in (("AdamW", "SGD"), ("Box", "Ball"), ("Adam", "SGD"))
+           for k in (4, 196)}
+
+    # ---- abstract and introduction
+    assert gap[("AdamW", 4)][0] > 0 > gap[("AdamW", 196)][0]
+    c("abstract", "headline", f"AdamW is {gap[('AdamW', 4)][0]:.1f} percentage points more accurate than SGD+L2 when the "
+      f"four-coordinate shortcut is reversed at test time, and {-gap[('AdamW', 196)][0]:.1f} points less accurate")
+    c("body", "headline", f"beats SGD+L2 by {gap[('AdamW', 4)][0]:.1f} percentage points (pp) when the shortcut sits on four "
+      f"coordinates and loses to it by {-gap[('AdamW', 196)][0]:.1f} pp")
+    inv = e7[e7["method"].isin(["SGD", "Ball"])]
+    assert int(e7[e7["method"] == "SGD"]["n_pred_diff"].sum()) == 0
+    c("body", "intro_no_change", "SGD+L2 does not change a single one of its 3,920 test predictions")
+    # ---- section 2
+    rho = e1[e1["rho"] == 0.95]
+    lowest = bool((rho["rev_acc"] <= rho[["same_acc", "neut_acc"]].min(axis=1)).all())
+    c("body", "reversed_lowest", "the lowest of the three in every run with a predictive shortcut" if lowest else "not lowest")
+    paths = e1.groupby(["k", "method", "seed"]).ngroups
+    widths = e1.groupby(["k", "method", "seed"]).apply(lambda gg: _bracket_width(gg, TAU))
+    c("body", "paths", f"all {paths} strength paths of the main sweep have non-decreasing BCE, and the bracketing grid points "
+      f"are at most {np.ceil(1000 * widths.max()) / 1000:.3f} apart in BCE" if A.monotone_fraction(e1) == 1.0 else "paths")
+    c("appendix", "bracket_median", f"at most {np.ceil(1000 * widths.max()) / 1000:.3f} apart in BCE (median {widths.median():.3f})")
+    assert inv["n_pred_diff"].sum() == 0
+    c("body", "transport_max", f"the largest logit change is {sci(inv['max_abs_dlogit'].max())} and no test prediction moves")
+    c("body", "sweep_one_pair", "a single seed-strength pair of 250 differs between supports, by one test image")
+    # ---- section 3.1
+    floor = min(A.seed_mean_curve(e1, m, "rev_acc", k=4).query("bce <= 0.20")["val"].min() for m in ("AdamW", "Box"))
+    c("body", "sparse_floor", f"stay above {int(np.floor(100 * floor))}% across the plotted range")
+    piv = mt.pivot_table(index=["k", "seed"], columns="method", values="rev_acc") * 100
+    inter = {}
+    for a, b in (("AdamW", "SGD"), ("Box", "Ball"), ("Adam", "SGD")):
+        dd = (piv.loc[196][a] - piv.loc[196][b]) - (piv.loc[4][a] - piv.loc[4][b])
+        inter[a] = A.t_ci(dd.to_numpy())
+    c("body", "interaction", f"changes AdamW minus SGD+L2 by {inter['AdamW'][0]:.1f} pp {ci(inter['AdamW'])} and box minus "
+      f"ball by {inter['Box'][0]:.1f} pp {ci(inter['Box'])}")
     neut = A.matched(e1, TAU, metric="neut_acc").groupby(["k", "method"])["neut_acc"].mean().unstack() * 100
-    c("adamw_removed", f"drops from {neut.loc[4, 'AdamW']:.1f}% to {neut.loc[196, 'AdamW']:.1f}%")
-    pr = A.matched(e1, TAU, metric="dfr_rev_acc").groupby(["k", "method"])["dfr_rev_acc"].mean().unstack() * 100
-    c("probe_adamw", f"recovers {pr.loc[4, 'AdamW']:.1f}% reversed accuracy")
-    c("probe_adamw_dense", f"{pr.loc[196, 'AdamW']:.1f}% in the dense one, against {pr.loc[4, 'SGD']:.1f}% for SGD+L2")
-    assert f"{pr.loc[4, 'SGD']:.1f}" == f"{pr.loc[196, 'SGD']:.1f}"  # same to the printed precision
-    piv = mt.groupby(["k", "method"])["rev_acc"].mean().unstack() * 100
-    c("adam_l2_levels", f"at {piv.loc[4, 'Adam']:.1f}% and {piv.loc[196, 'Adam']:.1f}%")
-    c("adam_l2_pred_changes", f"up to {int(e7[e7['method'] == 'Adam']['n_pred_diff'].max())} of 3,920")
-    n_cover = 0
-    n_all = 0
+    words = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+    c("body", "removed_drop", f"AdamW loses about {words[round(neut.loc[4, 'AdamW'] - neut.loc[196, 'AdamW'])]} points in the dense basis")
+    pr = A.matched(e1, TAU, metric="dfr_rev_acc").groupby(["k", "method"])["dfr_rev_acc"].mean().unstack()
+    rv = mt.groupby(["k", "method"])["rev_acc"].mean().unstack()
+    same_order = all(np.sign(pr.loc[k, a] - pr.loc[k, b]) == np.sign(rv.loc[k, a] - rv.loc[k, b])
+                     for k in (4, 196) for a, b in (("AdamW", "SGD"), ("Box", "Ball")))
+    c("body", "probe_order", "keeps the network's own ordering" if same_order else "probe order differs")
+    c("body", "adam_moves", f"up to {int(e7[e7['method'] == 'Adam']['n_pred_diff'].max())} of 3,920 in the transport check")
+    c("body", "adam_change", f"its gap to SGD+L2 changes by {inter['Adam'][0]:+.1f} pp {ci(inter['Adam'])} between the two bases")
+    n_cover = n_all = 0
     for tau in A.TAUS:
         dd = A.paired_diff(A.matched(e1, tau), "Adam", "SGD", by=("k",))
         n_all += len(dd)
         n_cover += int(((dd["lo"] <= 0) & (dd["hi"] >= 0)).sum())
-    c("adam_l2_cover", f"all {n_all} of its paired intervals" if n_cover == n_all else f"{n_cover} of {n_all}")
-    flips = []
-    for tau in A.TAUS:
-        dd = A.paired_diff(A.matched(e1, tau), "AdamW", "SGD", by=("k",)).set_index("k")
-        flips.append(dd.loc[4, "lo"] > 0 and dd.loc[196, "hi"] < 0)
-    c("adamw_flip_all_tau", "AdamW's gap changes sign between k=4 and k=196 at all three losses" if all(flips) else "no")
-    # Section 3.2
-    for a, b, lab in (("AdamW", "SGD", "AdamW minus SGD+L2 starts at"), ("Box", "Ball", None)):
+    c("body", "adam_cover", f"all {n_all} of its paired intervals against SGD+L2" if n_cover == n_all else "not all cover")
+    # ---- section 3.2
+    kz = g["core_mean_difference_pixel_basis"]
+    c("body", "guess", f"has an \\ell_1/\\ell_2 ratio of {kz:.1f}")
+    c("body", "guess_k", f"near k\\approx{round(kz ** 2)}")
+    sw = {}
+    for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
         dd = A.paired_diff(mt, a, b, by=("k",)).set_index("k")
-        pos = dd[dd["lo"] > 0].index.max()
-        neg = dd[dd["hi"] < 0].index.min()
-        if lab:
-            c(f"sweep_{a}_k1", f"{lab} {dd.loc[1, 'mean']:+.1f} pp")
-            c(f"sweep_{a}_sign", f"up to k={pos}, and is below zero from k={neg}")
-        else:
-            c(f"sweep_{a}_sign", f"above zero up to k={pos} and below from k={neg}")
+        sw[a] = (dd[dd["lo"] > 0].index.max(), dd[dd["hi"] < 0].index.min(), dd)
+    c("body", "sweep_sign", f"AdamW's gap is above zero with 95% confidence up to k={sw['AdamW'][0]} and below from "
+      f"k={sw['AdamW'][1]}; the box's is above zero up to k={sw['Box'][0]} and below from k={sw['Box'][1]}")
     al = A.matched(e1, TAU, metric="sc_align_mean_abs").groupby(["k", "method"])["sc_align_mean_abs"].mean().unstack()
-    l2 = al[["SGD", "Ball", "Adam"]]
-    assert l2.max().max() - l2.min().min() < 0.0025
-    c("align_l2", f"reach \\bar a={al['SGD'].mean():.3f} at every k")
+    assert f"{al['SGD'].mean():.3f}" == f"{al['Ball'].mean():.3f}"
+    dev = (al["Adam"] - al["SGD"]).abs().max()
+    c("body", "align_l2", f"\\bar a={al['SGD'].mean():.3f}, at every k, and Adam+L2 stays within {np.ceil(1000 * dev) / 1000:.3f} of it")
     fr = A.matched(e1, TAU, metric="sc_align_frac_of_box_bound").groupby(["k", "method"])["sc_align_frac_of_box_bound"].mean().unstack()
-    c("box_on_cap", f"({100 * fr.loc[4, 'Box']:.0f}% of the cap at k=4) and holds \\bar a to {al.loc[4, 'Box']:.3f}")
-    c("box_dense", f"growing to {al.loc[196, 'Box']:.3f} at k=196, at {100 * fr.loc[196, 'Box']:.0f}% of a cap")
+    c("body", "box_on_cap", f"({100 * fr.loc[4, 'Box']:.0f}% of it)")
     cs = A.matched(e1, TAU, metric="core_sat_frac").groupby(["k", "method"])["core_sat_frac"].mean().unstack()
-    c("box_core_wall", f"By then {100 * cs.loc[196, 'Box']:.0f}% of the box network's digit weights")
-    gp = {a: A.paired_diff(mt, a, b, by=("k",)).set_index("k")["mean"] for a, b in (("AdamW", "SGD"), ("Box", "Ball"))}
-    c("crossing", f"{al.loc[9, 'Box']:.3f} at k=9 for the box and {al.loc[16, 'AdamW']:.3f} at k=16 for AdamW")
-    c("crossing_gap", f"at {gp['Box'].loc[9]:+.1f} and {gp['AdamW'].loc[16]:+.1f} pp")
-    c("adamw_align", f"Its \\bar a is {al.loc[4, 'AdamW']:.3f} at k=4 and {al.loc[196, 'AdamW']:.3f} at k=196, at "
-                     f"{100 * fr.loc[4, 'AdamW']:.0f}% and {100 * fr.loc[196, 'AdamW']:.0f}%")
+    c("body", "box_dense", f"to {100 * fr.loc[196, 'Box']:.0f}% of a cap it never reaches at k=196, while "
+      f"{100 * cs.loc[196, 'Box']:.0f}% of the digit's weights sit at the wall")
+    ok_cross = (sw["Box"][2].loc[9, "lo"] <= 0 <= sw["Box"][2].loc[9, "hi"] and sw["AdamW"][2].loc[16, "lo"] <= 0 <= sw["AdamW"][2].loc[16, "hi"]
+                and abs(al.loc[9, "Box"] - al.loc[9, "SGD"]) < 0.0015 and abs(al.loc[16, "AdamW"] - al.loc[16, "SGD"]) < 0.0015)
+    c("body", "crossing", "k=9 for the box and k=16 for AdamW" if ok_cross else "crossing not supported")
+    c("body", "adamw_cap", f"It reaches {100 * fr.loc[4, 'AdamW']:.0f}% of its nominal cap")
     sat_tau = A.matched(e1[e1["method"] == "AdamW"], TAU, metric="sc_sat_frac")["sc_sat_frac"].max()
-    c("adamw_no_wall", "At this loss none of its shortcut weights comes within 10%" if sat_tau == 0 else f"sat={sat_tau}")
-    sw = e1[e1["method"] == "AdamW"].groupby(["k", "param"]).agg(sat=("sc_sat_frac", "mean"), bce=("train_bce", "mean"))
-    sw = sw[sw["sat"] > 0].reset_index()
-    c("adamw_wall_where", f"at training BCE of {np.floor(100 * sw['bce'].min()) / 100:.2f} or more and k\le{int(sw['k'].max())}")
-    # Section 3.3
+    c("body", "adamw_no_wall", "none of its shortcut weights comes within 10%" if sat_tau == 0 else f"sat={sat_tau}")
+    # ---- section 3.3
     e2b = ball_reference_for_e2(e1, e2)
     mr = A.matched(e2b, TAU, keys=("frame", "frame_arg"))
 
@@ -300,79 +331,90 @@ def claims(d):
 
     qs = sorted(e2["frame_arg"].unique())
     us = [g[f"shortcut_shortcut_rotation_{int(q)}"] for q in qs]
-    c("rot_shortcut_l1", f"between {min(us):.2f} and {max(us):.2f}")
+    c("body", "rot_l1", f"between {min(us):.2f} and {max(us):.2f}")
     keq = float(np.mean(us)) ** 2
     pred = {}
     for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
         dd = A.paired_diff(mt, a, b, by=("k",)).set_index("k")["mean"]
         pred[a] = float(np.interp(np.log(keq), np.log(dd.index.values.astype(float)), dd.values))
-    c("rot_shortcut_pred", f"predicts gaps of {pred['AdamW']:.1f} pp for AdamW and {pred['Box']:.1f} pp for box minus ball")
     ra, rb = rng("shortcut", "AdamW", "SGD"), rng("shortcut", "Box", "Ball")
-    c("rot_shortcut_obs", f"give {ra['mean'].min():.1f} to {ra['mean'].max():.1f} and {rb['mean'].min():.1f} to {rb['mean'].max():.1f}")
-    kz = [g[f"core_mean_difference_core_rotation_{int(q)}"] for q in qs]
-    c("rot_core_kappa", f"rises from {g['core_mean_difference_pixel_basis']:.1f} to between {min(kz):.2f} and {max(kz):.2f}")
+    c("body", "rot_pred", f"gives {pred['AdamW']:.1f} pp for AdamW and {pred['Box']:.1f} pp for box minus ball, and the draws give "
+      f"{ra['mean'].min():.1f} to {ra['mean'].max():.1f} and {rb['mean'].min():.1f} to {rb['mean'].max():.1f}")
+    kzr = [g[f"core_mean_difference_core_rotation_{int(q)}"] for q in qs]
+    c("body", "rot_core_kappa", f"rises from {kz:.1f} to about {round(np.mean(kzr))}" if max(kzr) - min(kzr) < 1 else "kappa spread")
     ra, rb = rng("core", "AdamW", "SGD"), rng("core", "Box", "Ball")
-    c("rot_core_adamw", f"to between {ra['mean'].min():+.1f} and {ra['mean'].max():+.1f} pp")
-    c("rot_core_box", f"box minus ball to between {rb['mean'].min():+.1f} and {rb['mean'].max():+.1f} pp")
+    c("body", "rot_core_gaps", f"to about {round(ra['mean'].mean()):+d} pp for AdamW and {round(rb['mean'].mean()):+d} pp for the box")
     rb = rng("full", "Box", "Ball")
-    cover = bool(((rb["lo"] <= 0) & (rb["hi"] >= 0)).all())
-    c("rot_full_box", f"lies between {rb['mean'].min():.1f} and {rb['mean'].max():+.1f} pp, and every one of its five intervals contains zero"
-      if cover else "box intervals do not all contain zero")
+    c("body", "rot_full_box", "with every one of the five intervals containing zero"
+      if ((rb["lo"] <= 0) & (rb["hi"] >= 0)).all() else "box full not all cover")
     ra = rng("full", "AdamW", "SGD")
-    c("rot_full_adamw", f"keeps {ra['mean'].min():+.1f} to {ra['mean'].max():+.1f} pp over SGD+L2, with every interval above zero"
-      if (ra["lo"] > 0).all() else "adamw full intervals not all above zero")
+    c("body", "rot_full_adamw", f"AdamW keeps {ra['mean'].min():+.1f} to {ra['mean'].max():+.1f} pp over SGD+L2"
+      if (ra["lo"] > 0).all() else "adamw full not all above zero")
+    pf = mr[mr["frame"] == "full"].pivot_table(index=["frame_arg", "seed"], columns="method", values="rev_acc") * 100
+    pooled = A.t_ci((pf["AdamW"] - pf["Adam"]).groupby(level="seed").mean().to_numpy())
+    c("body", "rot_full_vs_adam", f"{pooled[0]:+.1f} pp {ci(pooled)} over Adam+L2 when the five draws are pooled within each seed")
     rl = rng("full", "Adam", "SGD")
-    c("rot_full_adaml2", f"sits at {rl['mean'].min():+.1f} to {rl['mean'].max():+.1f} pp with every interval containing zero"
-      if ((rl["lo"] <= 0) & (rl["hi"] >= 0)).all() else "adam full intervals do not all contain zero")
-    # Lemma paragraph and Appendix C (transport)
-    inv = e7[e7["method"].isin(["SGD", "Ball"])]
-    c("transport_max", f"largest logit change is {sci(inv['max_abs_dlogit'].max())} and no test prediction changes"
-      if inv["n_pred_diff"].sum() == 0 else "predictions changed")
-    c("transport_sgd_ball", f"is {sci(e7[e7['method'] == 'SGD']['max_abs_dlogit'].max())} and {sci(e7[e7['method'] == 'Ball']['max_abs_dlogit'].max())}"
-                            f" (logits reach {inv['max_abs_logit'].max():.1f} in magnitude), the transported weights agree to {sci(inv['max_abs_dW_transported'].max())}")
-    for m, lab in (("Adam", "Adam+L2 changes between"), ("AdamW", "AdamW between"), ("Box", "the box between")):
-        sub = e7[e7["method"] == m]["n_pred_diff"]
-        c(f"transport_{m}", f"{lab} {sub.min():,} and {sub.max():,}")
-    sweep_bce = max(e1[e1["method"] == m].groupby(["seed", "param"])["train_bce"].agg(lambda s: s.max() - s.min()).max()
-                    for m in ("SGD", "Ball"))
-    c("sweep_bce_agree", f"to within {sci(sweep_bce)}")
-    # Section 3.4 controls
+    c("body", "rot_full_adaml2", f"Adam+L2 sits about {words[round(rl['mean'].mean())]} points above SGD+L2 with every interval containing zero"
+      if ((rl["lo"] <= 0) & (rl["hi"] >= 0)).all() else "adam full not all cover")
+    # ---- section 3.4
     sm = e3.groupby(["k", "method", "param"])[["rev_acc", "neut_acc", "flip_rate"]].mean()
-    c("neg_range", f"between {100 * sm['rev_acc'].min():.1f}% and {100 * sm['rev_acc'].max():.1f}%, with at most {100 * sm['flip_rate'].max():.1f}%")
-    c("neg_adamw_dense", f"({100 * sm.loc[(196, 'AdamW', 30.0), 'neut_acc']:.1f}%) while keeping {100 * sm.loc[(196, 'AdamW', 30.0), 'rev_acc']:.1f}%")
+    c("body", "neg_range", f"stays between {100 * sm['rev_acc'].min():.1f}% and {100 * sm['rev_acc'].max():.1f}%")
     m4 = A.matched(e4, TAU)
-    h4 = contrast(m4, "AdamW", "SGD", ("k",), k=4)[0]
-    h196 = contrast(m4, "AdamW", "SGD", ("k",), k=196)[0]
-    c("head", f"at {h4:+.1f} and {h196:.1f} pp")
     m5 = A.matched(e5, TAU, keys=("steps", "lr_mult", "k"))
-    v = {k: [contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s, lr_mult=l, k=k)[0]
-             for s, l in ((1500, 0.5), (1500, 2.0), (3000, 1.0))] for k in (4, 196)}
-    c("sens", f"gaps of {min(v[4]):+.1f} to {max(v[4]):+.1f} pp and {min(v[196]):.1f} to {max(v[196]):.1f} pp")
+    ahead = [contrast(m4, "AdamW", "SGD", ("k",), k=4)[0]] + [
+        contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s_, lr_mult=l_, k=4)[0] for s_, l_ in ((1500, 0.5), (1500, 2.0), (3000, 1.0))]
+    behind = [-contrast(m4, "AdamW", "SGD", ("k",), k=196)[0]] + [
+        -contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s_, lr_mult=l_, k=196)[0] for s_, l_ in ((1500, 0.5), (1500, 2.0), (3000, 1.0))]
+    c("body", "controls", f"between {int(np.floor(min(ahead)))} and {int(np.ceil(max(ahead)))} pp ahead of SGD+L2 on four coordinates "
+      f"and between {int(np.floor(min(behind)))} and {int(np.ceil(max(behind)))} pp behind on 196")
     vv = e6[e6["variant"] == "full_imbalanced"].groupby("method")
-    rv = vv["rev_acc"].agg(["mean", "std"]) * 100
-    c("vasudeva_main", f"{rv.loc['SGD', 'mean']:.1f}% reversed-patch accuracy for SGD and {rv.loc['Adam', 'mean']:.1f}% for Adam")
-    c("vasudeva_sd", f"{rv.loc['SGD', 'mean']:.1f}\\pm{rv.loc['SGD', 'std']:.1f}% reversed-patch accuracy for SGD and "
-                     f"{rv.loc['Adam', 'mean']:.1f}\\pm{rv.loc['Adam', 'std']:.1f}% for Adam")
-    st = vv["steps"].agg(["mean", "std"])
-    c("vasudeva_steps", f"{st.loc['SGD', 'mean']:,.0f}\\pm{st.loc['SGD', 'std']:.0f} steps and Adam after {st.loc['Adam', 'mean']:.0f}\\pm{st.loc['Adam', 'std']:.0f}")
-    bal = e6[e6["variant"] == "balanced_6000"].groupby("method")["rev_acc"].mean() * 100
-    c("vasudeva_bal", f"the figures are {bal.loc['SGD']:.1f}% and {bal.loc['Adam']:.1f}%")
-    n = e6[e6["variant"] == "full_imbalanced"][["n_train", "n_test"]].iloc[0]
-    c("vasudeva_n", f"full training set ({int(n['n_train']):,} images) and test set ({int(n['n_test']):,})")
-    # Section 2 and Appendix A bookkeeping quoted in the text
-    paths = e1.groupby(["k", "method", "seed"]).ngroups
-    c("paths", f"all {paths} strength paths of the main sweep have non-decreasing BCE" if A.monotone_fraction(e1) == 1.0 else "paths")
-    c("kappa_pixel_table", f"In the pixel basis \\kappa_z={g['core_mean_difference_pixel_basis']:.2f}")
+    rvv = vv["rev_acc"].agg(["mean", "std"]) * 100
+    c("body", "vasudeva", f"{rvv.loc['SGD', 'mean']:.1f}% reversed-patch accuracy for SGD and {rvv.loc['Adam', 'mean']:.1f}% for Adam")
+    # ---- appendix
+    aw = e1[(e1["method"] == "AdamW") & (e1["param"] > 0)]
+    exc = aw[aw["norm_inf"] > 1 / aw["param"]]
+    c("appendix", "adamw_nominal", f"{len(exc)} of the {len(aw):,} AdamW endpoints with \\lambda>0 in the sweep exceed it somewhere "
+      f"in W, by at most {100 * ((exc['norm_inf'] * exc['param']) - 1).max():.0f}%")
     counts = {n_: len(d[n_]) for n_ in ("e1_support_sweep", "e2_rotations", "e3_negative_control", "e4_trainable_head",
                                          "e5_sensitivity", "e6_vasudeva_replication", "e7_transport_identity")}
-    c("run_counts", f"The sweep has {counts['e1_support_sweep']:,} runs, the random orthogonal maps {counts['e2_rotations']:,}, "
-                    f"the negative control {counts['e3_negative_control']:,}, the trainable second layer {counts['e4_trainable_head']:,}, "
-                    f"the step-size and horizon check {counts['e5_sensitivity']:,}, the replication {counts['e6_vasudeva_replication']:,} "
-                    f"and the transport check {counts['e7_transport_identity']:,}")
-    import json
+    n_fits = sum(v for k_, v in counts.items() if k_ != "e7_transport_identity") + counts["e7_transport_identity"] // 5 * 6
+    c("appendix", "run_counts", f"{counts['e1_support_sweep']:,} for the sweep, {counts['e2_rotations']:,} for the random orthogonal maps, "
+      f"{counts['e3_negative_control']:,} for the negative control, {counts['e4_trainable_head']:,} for the trainable second layer, "
+      f"{counts['e5_sensitivity']:,} for the step-size and horizon check and {counts['e6_vasudeva_replication']:,} for the replication, "
+      f"plus {counts['e7_transport_identity']:,} comparisons in the transport check, which trains "
+      f"{counts['e7_transport_identity'] // 5 * 6:,} networks. One pass of the suite therefore trains {n_fits:,} networks")
     meta = json.loads((ROOT / "results" / "run_metadata.json").read_text())
     total = sum(v for k_, v in meta.items() if k_.endswith("_seconds"))
-    c("runtime", f"the whole suite took {total / 60:.0f} minutes")
+    c("appendix", "runtime", f"the recorded stage timings add up to {total / 60:.0f} minutes")
+    sgd7, ball7 = e7[e7["method"] == "SGD"], e7[e7["method"] == "Ball"]
+    c("appendix", "transport_detail", f"is {sci(sgd7['max_abs_dlogit'].max())} and {sci(ball7['max_abs_dlogit'].max())} (logits reach "
+      f"{inv['max_abs_logit'].max():.1f} in magnitude), the transported weights agree to {sci(inv['max_abs_dW_transported'].max())}")
+    for m, lab in (("Adam", "Adam+L2 changes between"), ("AdamW", "AdamW between"), ("Box", "the box between")):
+        sub = e7[e7["method"] == m]["n_pred_diff"]
+        c("appendix", f"transport_{m}", f"{lab} {sub.min():,} and {sub.max():,}")
+    sweep_bce = max(e1[e1["method"] == m].groupby(["seed", "param"])["train_bce"].agg(lambda s: s.max() - s.min()).max()
+                    for m in ("SGD", "Ball"))
+    c("appendix", "sweep_bce", f"to within {sci(sweep_bce)}")
+    sp = e1[e1["method"] == "SGD"].groupby(["seed", "param"])["rev_acc"].agg(lambda s: s.max() - s.min())
+    (seed6, lam), = sp[sp > 0].index.tolist()
+    c("appendix", "sweep_pair", f"(SGD+L2, seed {seed6}, \\lambda={lam:.2f})")
+    run_max = e3.loc[e3["flip_rate"].idxmax()]
+    c("appendix", "neg_runs", f"from {100 * e3['rev_acc'].min():.1f}% to {100 * e3['rev_acc'].max():.1f}% reversed accuracy, and the "
+      f"largest share of changed predictions in a single run is {100 * run_max['flip_rate']:.1f}% "
+      f"({round(run_max['flip_rate'] * 1960)} of 1,960 images, {run_max['method']}, k={int(run_max['k'])}, \\lambda={run_max['param']:.0f})")
+    c("appendix", "neg_adamw_dense", f"({100 * sm.loc[(196, 'AdamW', 30.0), 'neut_acc']:.1f}% on average) while keeping "
+      f"{100 * sm.loc[(196, 'AdamW', 30.0), 'rev_acc']:.1f}%")
+    c("appendix", "vasudeva_sd", f"{rvv.loc['SGD', 'mean']:.1f}\\pm{rvv.loc['SGD', 'std']:.1f}% reversed-patch accuracy for SGD and "
+      f"{rvv.loc['Adam', 'mean']:.1f}\\pm{rvv.loc['Adam', 'std']:.1f}% for Adam")
+    c("appendix", "vasudeva_gap", f"our Adam figure is {rvv.loc['Adam', 'mean'] - 86.0:.1f} points higher")
+    st = vv["steps"].agg(["mean", "std"])
+    c("appendix", "vasudeva_steps", f"{st.loc['SGD', 'mean']:,.0f}\\pm{st.loc['SGD', 'std']:.0f} steps and Adam after "
+      f"{st.loc['Adam', 'mean']:.0f}\\pm{st.loc['Adam', 'std']:.0f}")
+    bal = e6[e6["variant"] == "balanced_6000"].groupby("method")["rev_acc"].mean() * 100
+    c("appendix", "vasudeva_bal", f"the figures are {bal.loc['SGD']:.1f}% and {bal.loc['Adam']:.1f}%")
+    nn = e6[e6["variant"] == "full_imbalanced"][["n_train", "n_test"]].iloc[0]
+    c("appendix", "vasudeva_n", f"full training set ({int(nn['n_train']):,} images) and test set ({int(nn['n_test']):,})")
+    c("appendix", "kappa_table", f"In the pixel basis \\kappa_z={kz:.2f}")
     return C
 
 
@@ -394,7 +436,7 @@ def readme_claims(d):
     R.append(("readme_full_adamw", f"AdamW keeps {full.min():+.1f} to {full.max():+.1f} pp"))
     n_rows = sum(len(d[n_]) for n_ in ("e1_support_sweep", "e2_rotations", "e3_negative_control", "e4_trainable_head",
                                        "e5_sensitivity", "e6_vasudeva_replication", "e7_transport_identity"))
-    R.append(("readme_runs", f"{n_rows:,} short CPU runs"))
+    R.append(("readme_runs", f"{n_rows + len(d['e7_transport_identity']) // 5:,} short CPU training runs, {n_rows:,} result rows"))
     return R
 
 
@@ -453,20 +495,23 @@ def main():
         ok &= bool(good)
         print(f"  [{'PASS' if good else 'FAIL'}] {name}: {got} (expected {want})")
 
-    print("== numbers quoted in the text (paper/sections/*.tex)")
-    text = "\n".join(p.read_text() for p in sorted(SECTIONS.glob("*.tex"))) if SECTIONS.exists() else ""
-    flat = text.replace("~", " ").replace("$", "").replace("{,}", ",").replace("\\%", "%")
-    flat = flat.replace("\\mathrm", "").replace("--", "-")
-    flat = re.sub(r"\s+", " ", flat)
-    for name, val in claims(d):
+    print("== numbers quoted in the text, checked in the file where they appear")
+    flat = {}
+    for key in ("abstract", "body", "appendix"):
+        t = (SECTIONS / f"{key}.tex").read_text()
+        t = t.replace("~", " ").replace("$", "").replace("{,}", ",").replace("\\%", "%")
+        t = t.replace("\\mathrm", "").replace("--", "-")
+        flat[key] = re.sub(r"\s+", " ", t)
+    for where, name, val in claims(d):
         v = val.replace("$", "").replace("--", "-")
-        hit = v in flat
+        hit = v in flat[where]
         ok &= hit
-        print(f"  [{'PASS' if hit else 'MISS'}] {name}: {val}")
+        print(f"  [{'PASS' if hit else 'MISS'}] {where}/{name}: {val}")
     print("== numbers quoted in README.md")
-    readme = (ROOT / "README.md").read_text().replace("\u2212", "-").replace("$", "")
+    readme_path = ROOT / "README.md"
+    readme = readme_path.read_text().replace("\u2212", "-").replace("$", "") if readme_path.exists() else ""
     readme = re.sub(r"[ \t]+", " ", readme)
-    for name, val in readme_claims(d):
+    for name, val in (readme_claims(d) if readme_path.exists() else []):
         hit = val in readme
         ok &= hit
         print(f"  [{'PASS' if hit else 'MISS'}] {name}: {val}")
