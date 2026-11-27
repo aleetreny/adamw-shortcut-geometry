@@ -21,7 +21,8 @@ RESULTS = Path(__file__).resolve().parents[1] / "results"
 TAUS = (0.06, 0.10, 0.14)
 TAU_MAIN = 0.10
 # Direction in which each family's parameter makes the constraint stronger.
-STRONGER_IS_LARGER = {"SGD": True, "Adam": True, "AdamW": True, "Ball": False, "Box": False}
+STRONGER_IS_LARGER = {"SGD": True, "Adam": True, "AdamW": True, "Ball": False, "Box": False,
+                      "SGDm": True, "SignW": True, "AdamWcos": True}
 LABEL = {"SGD": "SGD+L2", "Adam": "Adam+L2", "AdamW": "AdamW", "Ball": r"SGD, $\ell_2$ ball", "Box": r"SGD, $\ell_\infty$ box"}
 
 

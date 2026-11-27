@@ -61,7 +61,7 @@ def save(fig, name):
 
 def fig_curves(e1):
     """Reversed-shortcut accuracy against training BCE, sparse versus dense shortcut."""
-    fig, axes = plt.subplots(1, 2, figsize=(6.0, 1.9), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(6.0, 1.8), sharey=True)
     for ax, k, title in ((axes[0], 4, r"(a) shortcut on $k=4$ coordinates"),
                          (axes[1], 196, r"(b) same $\ell_2$ norm on $k=196$ coordinates")):
         for m in ("Adam", "SGD", "Ball", "Box", "AdamW"):
@@ -109,7 +109,7 @@ PAIRS = (("AdamW", "SGD", COL["AdamW"], "s", r"AdamW $-$ SGD+L2"),
 
 def fig_sweep(e1, e2, geom):
     """(a) loss-matched gap against support k; (b) alignment with the shortcut; (c) random orthogonal maps."""
-    fig, (ax, bx, cx) = plt.subplots(1, 3, figsize=(6.0, 1.9), gridspec_kw=dict(width_ratios=[1.12, 1.0, 1.0]))
+    fig, (ax, bx, cx) = plt.subplots(1, 3, figsize=(6.0, 1.8), gridspec_kw=dict(width_ratios=[1.12, 1.0, 1.0]))
     tau = A.TAU_MAIN
     mt = A.matched(e1, tau)
     e2b = _ref_ball(e1, e2)

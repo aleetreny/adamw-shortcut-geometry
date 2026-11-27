@@ -12,3 +12,9 @@ E7: transport identity check
 E7 done in 87.0s
 E2: 8550 runs
 E2 done in 300.2s
+E8: 4760 runs
+E8 done in 104.9s
+E9: 980 runs
+E9 done in 25.1s
+E10: 160 runs
+E10 done in 9.6s

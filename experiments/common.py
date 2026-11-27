@@ -42,7 +42,8 @@ ALPHA = 2.5
 INIT_SCALE = 1e-3
 STEPS = 1500
 BATCH = 64
-LR = {"SGD": 0.1, "Adam": 1e-3, "AdamW": 1e-3, "Ball": 0.1, "Box": 0.1}
+LR = {"SGD": 0.1, "Adam": 1e-3, "AdamW": 1e-3, "Ball": 0.1, "Box": 0.1,
+      "SGDm": 0.01, "SignW": 1e-3, "AdamWcos": 1e-3}
 
 
 # ---------------------------------------------------------------------------
@@ -85,10 +86,13 @@ def _balanced(X, y, n_total, rng):
     return X[idx], y[idx], rem
 
 
-def load_splits():
-    """Balanced train (3000), validation (1000, for last-layer probes) and test (1960)."""
+def load_splits(split_seed: int = 0):
+    """Balanced train (3000), validation (1000, for last-layer probes) and test (1960).
+
+    split_seed = 0 is the split used throughout the paper; other values give fresh splits.
+    """
     (Xtr_all, ytr_all), (Xte_all, yte_all) = load_mnist_0v12()
-    rng = np.random.default_rng(0)
+    rng = np.random.default_rng(split_seed)
     Xtr, ytr, rem = _balanced(Xtr_all, ytr_all, 3000, rng)
     Xva, yva, _ = _balanced(Xtr_all[rem], ytr_all[rem], 1000, rng)
     Xte, yte, _ = _balanced(Xte_all, yte_all, 1960, rng)
@@ -146,12 +150,12 @@ def shortcut_signs(y, rho, mode, rng):
     raise ValueError(mode)
 
 
-def make_inputs(X_core, s, u_sc, core_rot=None):
+def make_inputs(X_core, s, u_sc, core_rot=None, alpha=ALPHA):
     """x = [core, alpha * s * u_sc]; optional orthogonal map applied to the core block."""
     core = X_core.astype(np.float64)
     if core_rot is not None:
         core = core @ core_rot.T
-    sc = ALPHA * s[:, None] * u_sc[None, :]
+    sc = alpha * s[:, None] * u_sc[None, :]
     return np.concatenate([core, sc], axis=1).astype(np.float32)
 
 
@@ -174,7 +178,7 @@ def effective_box(method: str, param: float) -> float:
     """l_inf radius implied by the method: B for the box, 1/lambda for AdamW (Xie & Li, 2024)."""
     if method == "Box":
         return float(param)
-    if method == "AdamW" and param > 0:
+    if method in ("AdamW", "AdamWcos", "SignW") and param > 0:
         return 1.0 / float(param)
     return float("nan")
 
@@ -226,10 +230,17 @@ def train_run(
         opt = torch.optim.Adam(params, lr=lr, weight_decay=param)
     elif method == "AdamW":
         opt = torch.optim.AdamW(params, lr=lr, weight_decay=param)
-    elif method in ("Ball", "Box"):
+    elif method in ("Ball", "Box", "SignW"):
         opt = torch.optim.SGD(params, lr=lr, weight_decay=0.0)
+    elif method == "SGDm":  # heavy-ball momentum 0.9 with coupled L2
+        opt = torch.optim.SGD(params, lr=lr, momentum=0.9, weight_decay=param)
+    elif method == "AdamWcos":  # AdamW with a cosine step-size schedule to zero
+        opt = torch.optim.AdamW(params, lr=lr, weight_decay=param)
     else:
         raise ValueError(method)
+    sched = None
+    if method == "AdamWcos":
+        sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda t: 0.5 * (1.0 + math.cos(math.pi * t / steps)))
 
     N = Xtr.shape[0]
     brng = np.random.default_rng(seed + 1000)
@@ -239,7 +250,14 @@ def train_run(
         opt.zero_grad(set_to_none=True)
         loss = F.binary_cross_entropy_with_logits(f(Xtr[ids]), ytr[ids])
         loss.backward()
-        opt.step()
+        if method == "SignW":  # sign descent with decoupled decay: w <- (1 - lr*lambda) w - lr*sign(g)
+            with torch.no_grad():
+                for prm in params:
+                    prm.mul_(1.0 - lr * param).sub_(lr * torch.sign(prm.grad))
+        else:
+            opt.step()
+        if sched is not None:
+            sched.step()
         if method == "Ball":
             with torch.no_grad():
                 n = W.norm()
@@ -261,6 +279,14 @@ def train_run(
         out["neut_acc"] = float((p_neut == yte).float().mean())
         out["rev_acc"] = float((p_flip == yte).float().mean())
         out["flip_rate"] = float((p_same != p_flip).float().mean())
+        y0 = ~yte
+        out["rev_acc_y0"] = float((p_flip[y0] == yte[y0]).float().mean())
+        out["rev_acc_y1"] = float((p_flip[yte] == yte[yte]).float().mean())
+        out["same_acc_y0"] = float((p_same[y0] == yte[y0]).float().mean())
+        out["same_acc_y1"] = float((p_same[yte] == yte[yte]).float().mean())
+        out["worst_group_acc"] = min(out["rev_acc_y0"], out["rev_acc_y1"], out["same_acc_y0"], out["same_acc_y1"])
+        ysign = yte.float() * 2.0 - 1.0  # how far the cue pushes the logit towards the label
+        out["cue_logit_shift"] = float((ysign * (z_same - z_flip)).mean() / 2.0)
         Wn = W.detach().double().numpy()
         out["norm_F"] = float(np.linalg.norm(Wn))
         out["norm_inf"] = float(np.abs(Wn).max())

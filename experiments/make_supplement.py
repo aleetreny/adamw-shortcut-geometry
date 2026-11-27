@@ -14,16 +14,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "_local" / "supplement_anonymous.zip"
 INCLUDE = ["experiments/common.py", "experiments/run_experiments.py", "experiments/analysis.py",
-           "experiments/audit_tables.py", "experiments/make_figures.py", "requirements.txt"]
+           "experiments/audit_tables.py", "experiments/make_figures.py", "experiments/linear_example.py", "requirements.txt"]
 INCLUDE += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "results").glob("*.csv"))
-INCLUDE += ["results/run_metadata.json"]
+INCLUDE += ["results/run_metadata.json", "results/linear_example.json"]
 INCLUDE += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "paper" / "tables").glob("*.tex"))
 INCLUDE += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "paper" / "sections").glob("*.tex"))
 FORBIDDEN = ["treny", "aleetreny", "alejandro", "ucl.ac.uk", "university college", "github.com/aleetreny"]
 
 README = """Supplementary material (anonymous)
 
-experiments/run_experiments.py  re-runs every experiment (CPU, about 13 minutes with 16 workers)
+experiments/run_experiments.py  re-runs every experiment (CPU, about 15 minutes with 16 workers)
 experiments/audit_tables.py     regenerates every table from results/*.csv and checks the numbers
                                 quoted in paper/sections/*.tex, without retraining
 experiments/make_figures.py     regenerates the figures

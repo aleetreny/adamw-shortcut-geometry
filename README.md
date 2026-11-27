@@ -1,4 +1,4 @@
-# AdamW Resists Sparse Shortcuts and Amplifies Dense Ones
+# Spreading a Shortcut Can Reverse AdamW's Advantage over L2
 
 Code, per-run results and LaTeX source for a short paper on how decoupled weight decay interacts with the coordinate support of a spurious shortcut.
 
@@ -40,7 +40,7 @@ pip install -r requirements.txt
 # 1. Verify every table and number in the paper from the CSVs in results/ (no training)
 python experiments/audit_tables.py
 
-# 2. Re-run all experiments (19,610 short CPU training runs, 19,560 result rows; about 13 min with 16 workers on a laptop).
+# 2. Re-run all experiments (25,510 short CPU training runs, 25,460 result rows; about 15 min with 16 workers on a laptop).
 #    MNIST is downloaded by torchvision into data/ on first use.
 python experiments/run_experiments.py --workers 16
 
@@ -64,7 +64,8 @@ tectonic -X compile preprint.tex
 | Path | Contents |
 |---|---|
 | `experiments/common.py` | data, shortcut construction, orthogonal transports, training loop and metrics |
-| `experiments/run_experiments.py` | E1 support sweep, E2 random orthogonal maps, E3 negative control, E4 trainable second layer, E5 step size and horizon, E6 replication of Vasudeva et al., E7 transport check |
+| `experiments/run_experiments.py` | E1 support sweep, E2 random orthogonal maps, E3 negative control, E4 trainable second layer, E5 step size and horizon, E6 replication of Vasudeva et al., E7 transport check, E8 fresh splits and boundaries, E9 other optimisers, E10 probe sensitivity |
+| `experiments/linear_example.py` | exact numbers for the two-feature linear example (Proposition 2) |
 | `experiments/analysis.py` | loss-matched interpolation and paired intervals |
 | `experiments/audit_tables.py` | regenerates `paper/tables/*.tex` and checks every number quoted in `paper/sections/*.tex` |
 | `experiments/make_figures.py` | vector figures in `figures/` and `paper/figures/` |
@@ -81,7 +82,7 @@ tectonic -X compile preprint.tex
 ```bibtex
 @misc{treny2026adamwshortcuts,
   author = {Treny, Alejandro},
-  title  = {{AdamW} Resists Sparse Shortcuts and Amplifies Dense Ones},
+  title  = {Spreading a Shortcut Can Reverse {AdamW}'s Advantage over {L2}},
   year   = {2026},
   howpublished = {Preprint},
   url    = {https://github.com/aleetreny/adamw-shortcut-geometry}

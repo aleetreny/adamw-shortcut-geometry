@@ -1,15 +1,17 @@
 \section{Experimental details}
 \label{app:details}
 
+\paragraph{Proof of Lemma~\ref{lem:transport}.} Since $WT^\top Tx=Wx$, the mini-batch loss at $WT^\top$ on the transformed inputs equals the loss at $W$ on the original ones, and its gradient is $\nabla L(W)\,T^\top$; at the kinks of the ReLU the same derivative convention applies to equal pre-activations. The coupled update $W-\eta(\nabla L+\lambda W)$ is linear in $(W,\nabla L)$ and commutes with right-multiplication by $T^\top$. The projection rescales by $\min(1,R/\|W\|_F)$, and $\|WT^\top\|_F=\|W\|_F$. Induction on $t$ completes the proof. The argument holds in exact arithmetic; Appendix~\ref{app:controls} measures the float32 deviations.
+
 \paragraph{Data.} MNIST images of the digits 0, 1 and 2 are resized to $14\times14$ with antialiasing (torchvision) and kept in $[0,1]$. A single class-balanced split, drawn once with a fixed generator, gives 3{,}000 training and 1{,}000 validation images from the official training set and 1{,}960 test images from the official test set. The seed changes the shortcut signs of the training images, the initialisation, the fixed second layer and the mini-batch order, never the split.
 
 \paragraph{Initialisation and transport.} In the reference frame ($k=4$) the first layer starts from independent $\mathcal N(0,(10^{-3}/\sqrt{392})^2)$ entries, as in~\citet{vasudeva2025rich}. Every other frame uses $W_0T^\top$, where $T$ is the orthogonal map that takes the reference inputs to that frame: a Householder reflection of the shortcut block for $u_k$, or a Haar-random orthogonal matrix of one block or of the whole input in Section~\ref{sec:rotations}. Mini-batch indices are drawn with replacement from a seed-specific generator and are identical across families, strengths and frames.
 
-\paragraph{Strength grids.} SGD+L2 and Adam+L2: $\lambda$ = 0, 0.005, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.10, 0.12. AdamW: $\lambda$ = 0, 1, 2, 3, 5, 7, 10, 13, 16, 20, 25, 30, 35, 40, 50, 60. Ball: $R$ = 5, 4, 3.5, 3, 2.6, 2.3, 2, 1.8, 1.6, 1.45, 1.3, 1.2. Box: $B$ = 0.2, 0.15, 0.1, 0.08, 0.06, 0.05, 0.04, 0.035, 0.03, 0.025, 0.02, 0.017, 0.014, 0.012, 0.01. Adam and AdamW use the PyTorch defaults $\beta=(0.9,0.999)$ and $\epsilon=10^{-8}$. PyTorch's AdamW multiplies the weights by $1-\eta\lambda$ before each Adam step. \citet{xie2024implicit} show that full-batch iterates with $\epsilon=0$ and non-increasing, non-summable steps converge, when they converge, to KKT points inside the box of radius $1/\lambda$. Our runs use mini-batches, a constant step and $\epsilon>0$, so we treat $1/\lambda$ as a nominal radius: 111 of the 1{,}800 AdamW endpoints with $\lambda>0$ in the sweep exceed it somewhere in $W$, by at most 26\%.
+\paragraph{Strength grids.} SGD+L2 and Adam+L2: $\lambda$ = 0, 0.005, 0.01, 0.015, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.10, 0.12. AdamW: $\lambda$ = 0, 1, 2, 3, 5, 7, 10, 13, 16, 20, 25, 30, 35, 40, 50, 60. Ball: $R$ = 5, 4, 3.5, 3, 2.6, 2.3, 2, 1.8, 1.6, 1.45, 1.3, 1.2. Box: $B$ = 0.2, 0.15, 0.1, 0.08, 0.06, 0.05, 0.04, 0.035, 0.03, 0.025, 0.02, 0.017, 0.014, 0.012, 0.01. Adam and AdamW use the PyTorch defaults $\beta=(0.9,0.999)$ and $\epsilon=10^{-8}$. PyTorch's AdamW multiplies the weights by $1-\eta\lambda$ before each Adam step. \citet{xie2024implicit} show that full-batch AdamW iterates with $\epsilon=0$, $\beta_1\le\beta_2<1$, non-increasing steps whose sum diverges and a continuously differentiable loss reach, if they converge, a KKT point of the loss inside the box of radius $1/\lambda$. Our runs use mini-batches, $\epsilon>0$ and ReLU units, so we treat $1/\lambda$ as a nominal radius: 111 of the 1{,}800 AdamW endpoints with $\lambda>0$ in the sweep exceed it somewhere in $W$, by at most 26\%.
 
-\paragraph{Metrics.} Reversed, removed and aligned accuracies are computed on the same 1{,}960 test digits. The alignment is $\bar a=\frac1{64}\sum_i|w_i^\top u|$ for the trained first layer and the shortcut direction $u$ of the frame. The cap fraction is $\bar a/(B\|u\|_1)$, with $B$ the box radius or $1/\lambda$ for AdamW. A weight counts as at the wall if $|w_{ij}|\ge0.9B$. The probe is a logistic regression (scikit-learn, $C=1$) on the 64 hidden activations of the 1{,}000 validation images with the shortcut removed, evaluated on the reversed test images. For the interpolation at a target loss $\tau$, each path is ordered from the weakest to the strongest constraint, and the first segment whose two training losses bracket $\tau$ is used. Every per-run metric, ratios included, is interpolated within its seed first and averaged over seeds afterwards; at $\tau=0.10$ the bracketing points are at most 0.026 apart in BCE (median 0.015). All intervals are conditional on the single digit split.
+\paragraph{Metrics.} Reversed, removed and aligned accuracies are computed on the same 1{,}960 test digits. The alignment is $\bar a=\frac1{64}\sum_i|w_i^\top u|$ for the trained first layer and the shortcut direction $u$ of the frame. The cap fraction is $\bar a/(B\|u\|_1)$, with $B$ the box radius or $1/\lambda$ for AdamW. A weight counts as within 10\% of the wall if $|w_{ij}|\ge0.9B$. The probe is a logistic regression (scikit-learn, $C=1$) on the 64 hidden activations of the 1{,}000 validation images with the shortcut removed, evaluated on the reversed test images. For the interpolation at a target loss $\tau$, each path is ordered from the weakest to the strongest constraint, and the first segment whose two training losses bracket $\tau$ is used. Every per-run metric, ratios included, is interpolated within its seed first and averaged over seeds afterwards; at $\tau=0.10$ the bracketing points are at most 0.026 apart in BCE (median 0.015). All intervals are conditional on the single digit split.
 
-\paragraph{Runs and compute.} The result files hold one row per run: 8{,}280 for the sweep, 8{,}550 for the random orthogonal maps, 300 for the negative control, 840 for the trainable second layer, 1{,}320 for the step-size and horizon check and 20 for the replication, plus 250 comparisons in the transport check, which trains 300 networks. One pass of the suite therefore trains 19{,}610 networks. Each runs on CPU with one thread per process, which makes it deterministic and independent of the number of workers; the recorded stage timings add up to 13 minutes with 16 workers on a laptop. Re-running the random-map experiment reproduced its earlier 6{,}600 rows exactly. A script regenerates every table from the per-run files and checks the numbers quoted in the text without retraining.
+\paragraph{Runs and compute.} The result files hold one row per run: 8{,}280 for the sweep, 8{,}550 for the random orthogonal maps, 300 for the negative control, 840 for the trainable second layer, 1{,}320 for the step-size and horizon check, 20 for the replication, 4{,}760 for the confirmation and boundary runs, 980 for the other optimisers and 160 for the probe check, plus 250 comparisons in the transport check, which trains 300 networks. One pass of the suite therefore trains 25{,}510 networks. Each runs on CPU with one thread per process, which makes it deterministic and independent of the number of workers; the recorded stage timings add up to 15 minutes with 16 workers on a laptop. Re-running the random-map experiment reproduced its earlier 6{,}600 rows exactly. A script regenerates every table from the per-run files and checks a list of the numbers quoted in the text, each in the file where it appears, without retraining.
 
 \section{Full tables}
 \label{app:tables}
@@ -59,7 +61,7 @@ map applied to & draw & $\|u\|_1$ & $\kappa_z$ & AdamW $-$ SGD+L2 & box $-$ ball
 \section{Controls}
 \label{app:controls}
 
-\paragraph{Transport check.} For ten seeds, each family was trained at one strength (SGD+L2 and Adam+L2 with $\lambda=0.05$, AdamW with $\lambda=20$, ball $R=2$, box $B=0.03$) in the reference frame and in five others ($k=1$, $k=196$, and one random map of the shortcut block, of the digit block and of the whole input), and the 3{,}920 test logits (aligned and reversed copies) were compared. For SGD+L2 and the ball, the largest absolute logit difference from the reference frame is $1.6\times10^{-5}$ and $3.5\times10^{-5}$ (logits reach 5.7 in magnitude), the transported weights agree to $2.1\times10^{-5}$, and no prediction changes. Adam+L2 changes between 13 and 461 of the 3{,}920 predictions per run, AdamW between 178 and 1{,}027, and the box between 247 and 1{,}027. In the main sweep, the SGD+L2 and ball runs at a given seed and strength reach the same training BCE at every support to within $2.6\times10^{-6}$, and the same reversed accuracy in all 250 seed--strength pairs but one (SGD+L2, seed 6, $\lambda=0.10$), where one of the 1{,}960 reversed test images flips.
+\paragraph{Transport check.} For ten seeds, each family was trained at one strength (SGD+L2 and Adam+L2 with $\lambda=0.05$, AdamW with $\lambda=20$, ball $R=2$, box $B=0.03$) in the reference frame and in five others ($k=1$, $k=196$, and one random map of the shortcut block, of the digit block and of the whole input), and the 3{,}920 test logits of each comparison (aligned and reversed copies of the 1{,}960 test images) were compared. For SGD+L2 and the ball, the largest absolute logit difference from the reference frame is $1.6\times10^{-5}$ and $3.5\times10^{-5}$ (logits reach 5.7 in magnitude), the transported weights agree to $2.1\times10^{-5}$, and no prediction changes. Adam+L2 changes between 13 and 461 of the 3{,}920 predictions per run, AdamW between 178 and 1{,}027, and the box between 247 and 1{,}027. In the main sweep, the SGD+L2 and ball runs at a given seed and strength reach the same training BCE at every support to within $2.6\times10^{-6}$, and the same reversed accuracy in all 250 seed--strength pairs but one (SGD+L2, seed 6, $\lambda=0.10$), where one of the 1{,}960 reversed test images flips.
 
 \paragraph{Negative control.} With $\rho=0.5$ the shortcut sign is independent of the label. Table~\ref{tab:negative} lists, for each family, the range over three strengths of ten-seed means. Individual runs spread a little wider, from 96.5\% to 99.7\% reversed accuracy, and the largest share of changed predictions in a single run is 2.1\% (42 of 1{,}960 images, AdamW, $k=196$, $\lambda=30$).
 
@@ -109,4 +111,75 @@ change & $k=4$ & $k=196$ & $k=4$ & $k=196$ \\
 \end{tabular}}
 \end{table}
 
-\paragraph{Replication of the corner patch.} We follow Section~4.2 and Appendix~B.2 of~\citet{vasudeva2025rich}: $14\times14$ RGB MNIST, digit 0 against 1 and 2, a $2\times2$ top-left patch that is red for one class and green for the other ($\rho=1$), width 64, fixed second layer $\pm1/8$, initialisation scale $10^{-3}/\sqrt d$, SGD with step size 0.1 and Adam with $10^{-3}$, no regularisation, training until the full-batch BCE falls below 0.005. Implementation choices not fixed by their description are ours: mini-batches of 64 drawn with replacement, the stopping loss checked every 50 steps, and a cap of 4{,}000 steps. On the full training set (18{,}623 images) and test set (3{,}147), with the patch colours swapped at test time, five seeds give $66.2\pm1.6\%$ reversed-patch accuracy for SGD and $90.2\pm1.1\%$ for Adam (mean $\pm$ standard deviation), against $66.6\%$ and $86.0\%$ in their paper. The ordering and the SGD figure reproduce; our Adam figure is 4.2 points higher. SGD reaches the stopping loss after $1{,}360\pm114$ steps and Adam after $490\pm42$. On a class-balanced subset of 6{,}000 training and 1{,}960 test images the figures are $61.5\%$ and $90.2\%$.
+\paragraph{Shared strength.} Matching the loss tunes each family separately. At a shared decay of $\lambda=20$, AdamW's reversed accuracy is 75.0\% on four coordinates and 31.9\% on 196, at training BCE 0.110 and 0.088; without decay it is 96.2\% and 95.7\%.
+
+\paragraph{Confirmation and boundaries.} Table~\ref{tab:confirm} repeats the endpoint contrasts with five seeds on three fresh class-balanced splits (drawn with generator seeds 101, 202 and 303 from the same MNIST pools), with the shortcut amplitude halved or doubled, and with the shortcut agreeing with the label 90\% or 80\% of the time. The strength grids are extended towards stronger constraints so that every path brackets the targets. For $\rho<0.95$ we also match at half the BCE of a predictor that uses only the shortcut, $\tfrac12 H(\rho)$, which equals 0.10 at $\rho=0.95$. On the fresh splits, the worst of the four label-by-shortcut groups gives AdamW gaps of +34.6 to +36.4~pp on four coordinates and $-$31.9 to $-$29.7~pp on 196.
+
+\begin{table}[!ht]
+\floatconts{tab:confirm}{\caption{Confirmation and boundary runs (pp, mean $\pm$ half-width of the 95\% interval, five seeds, reversed accuracy). $\tau$ is the matched training BCE.}}{%
+\small
+\begin{tabular}{lcrrrr}
+\toprule
+ & & \multicolumn{2}{c}{AdamW $-$ SGD+L2} & \multicolumn{2}{c}{box $-$ ball} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+condition & $\tau$ & $k=4$ & $k=196$ & $k=4$ & $k=196$ \\
+\midrule
+\inputtable{tables/tab_confirm.tex}
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Other optimisers.} Table~\ref{tab:optimisers} compares three more update rules with SGD+L2 on the main split, with ten seeds and the same pairing: SGD with heavy-ball momentum 0.9, step 0.01 and coupled L2; sign descent with decoupled decay, $W\leftarrow(1-\eta\lambda)W-\eta\,\mathrm{sign}(\nabla L)$ with $\eta=10^{-3}$; and AdamW whose step size follows a cosine schedule from $10^{-3}$ to zero. Momentum SGD gives identical reversed accuracy at the two supports for every seed and strength, as transport predicts. The sign-descent paths are non-monotone only below a training BCE of 0.03, far from the matched losses.
+
+\begin{table}[!ht]
+\floatconts{tab:optimisers}{\caption{Other update rules minus SGD+L2 (pp, mean $\pm$ half-width of the 95\% interval, ten seeds, reversed accuracy at three matched training losses).}}{%
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{$\tau=0.06$} & \multicolumn{2}{c}{$\tau=0.10$} & \multicolumn{2}{c}{$\tau=0.14$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+ & $k=4$ & $k=196$ & $k=4$ & $k=196$ & $k=4$ & $k=196$ \\
+\midrule
+\inputtable{tables/tab_optimisers.tex}
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Probes.} For the 160 runs that bracket training BCE 0.10 at $k=4$ and $k=196$ (four families, ten seeds), we retrained the network and fitted six logistic decoders on the hidden activations of the shortcut-free validation images, with $C\in\{0.01,1,100\}$ on raw or standardised features. Table~\ref{tab:probes} gives their accuracy on shortcut-free and on reversed test images, interpolated at the matched loss. The column of Table~\ref{tab:main} is the raw, $C=1$ row.
+
+\begin{table}[!ht]
+\floatconts{tab:probes}{\caption{Last-layer probes at matched training BCE 0.10 (ten seeds). Range over the four families of the accuracy on shortcut-free test images (\%), and paired gaps on reversed test images (pp, mean $\pm$ half-width of the 95\% interval).}}{%
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcrrrr}
+\toprule
+ & & \multicolumn{2}{c}{AdamW $-$ SGD+L2} & \multicolumn{2}{c}{box $-$ ball} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+decoder & removed & $k=4$ & $k=196$ & $k=4$ & $k=196$ \\
+\midrule
+\inputtable{tables/tab_probes.tex}
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Replication of the corner patch.} We follow Section~4.2 and Appendix~B.2 of~\citet{vasudeva2025rich}: $14\times14$ RGB MNIST, digit 0 against 1 and 2, a $2\times2$ top-left patch that is red for one class and green for the other ($\rho=1$), width 64, fixed second layer $\pm1/8$, initialisation scale $10^{-3}/\sqrt d$, SGD with step size 0.1 and Adam with $10^{-3}$, no regularisation, batches of 64 and a stopping BCE of 0.005. Implementation choices not fixed by their description are ours: mini-batches drawn with replacement, the stopping loss evaluated on the full training set every 50 steps, and a cap of 4{,}000 steps. On the full training set (18{,}623 images) and test set (3{,}147), with the patch colours swapped at test time, five seeds give $66.2\pm1.6\%$ reversed-patch accuracy for SGD and $90.2\pm1.1\%$ for Adam (mean $\pm$ standard deviation), against $66.6\%$ and $86.0\%$ in their paper. The ordering and the SGD figure reproduce; our Adam figure is 4.2 points higher. SGD reaches the stopping loss after $1{,}360\pm114$ steps and Adam after $490\pm42$. On a class-balanced subset of 6{,}000 training and 1{,}960 test images the figures are $61.5\%$ and $90.2\%$.
+
+\section{Same loss, opposite verdicts in a linear model}
+\label{app:linear}
+
+The trained networks above mix geometry with training dynamics. A two-feature linear model isolates the geometry: at the same population loss, a box can beat the ball or fall to chance depending only on how the shortcut is spread.
+
+\begin{proposition}
+\label{prop:linear}
+Let $y\in\{-1,+1\}$ be equiprobable and $x=y\,(Zv+Su)$, where $v$ and $u$ are unit vectors with disjoint supports and $Z\sim\mathcal N(1,0.1)$ and $S\in\{-1,+1\}$ with $\mathbb E S=0.8$ are independent. For a linear predictor $w^\top x$ write $a=w^\top v$ and $b=w^\top u$. Take $v$ uniform on four coordinates, so $\|v\|_1=2$.
+\begin{enumerate}
+\item On the ball $\|w\|_2\le 0.5596$, whatever the unit vector $u$, the square loss is minimised at $(a,b)=(0.4886,0.2727)$, with loss $L^\star=0.1366$ and accuracy 91.9\% on reversed inputs ($S=-1$).
+\item On the box $\|w\|_\infty\le B$, with $u$ on a single coordinate and $B=0.2507$, the minimiser is $(a,b)=(0.5014,0.2507)$, with loss $L^\star$ and reversed accuracy 94.3\%. With $u$ uniform on four coordinates and $B=0.2144$, it is $(0.4289,0.4289)$, again with loss $L^\star$, and reversed accuracy 50.0\%.
+\end{enumerate}
+\end{proposition}
+\begin{proof}
+The prediction depends on $w$ only through $(a,b)$, and $\mathbb E(y-w^\top x)^2=\mathbb E(1-aZ-bS)^2=(1-a-0.8b)^2+0.1a^2+0.36b^2=L(a,b)$. On a reversed input $y\,w^\top x=aZ-b$, so for $a>0$ the accuracy is $\Pr[Z>b/a]$. (1)~For orthonormal $v,u$ the ball constrains $a^2+b^2\le R^2$, whatever $u$ is. The stated point solves $\nabla L(a,b)+(a,b)=0$, so it minimises $L$ on the disc of its own radius, because the unconstrained minimiser of $L$, $(0.7826,0.1739)$, lies outside that disc. (2)~With disjoint supports the box allows exactly the rectangle $|a|\le B\|v\|_1$, $|b|\le B\|u\|_1$. At each stated corner both partial derivatives of $L$ are negative, so the corner satisfies the KKT conditions of this convex problem and minimises $L$ on the rectangle; $B$ is the smaller root of $L(2B,B\|u\|_1)=L^\star$. The accuracies follow from $Z\sim\mathcal N(1,0.1)$. The numbers are computed exactly, and checked by brute force on a $2001\times2001$ grid, in \texttt{experiments/linear\_example.py}.
+\end{proof}
+
+The two box problems differ only by an orthogonal change of basis inside the shortcut's block, which leaves the ball problem unchanged. At equal loss, the box beats the ball when the shortcut is sparser than the core, $\|u\|_1<\|v\|_1$, and falls to chance when the two are equally spread.
