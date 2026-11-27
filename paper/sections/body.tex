@@ -1,0 +1,101 @@
+\section{Introduction}
+\label{sec:intro}
+
+Take a two-layer ReLU network that tells a handwritten 0 from a 1 or a 2, and give it a shortcut: a block of extra inputs whose sign agrees with the label on 95\% of training images. Write the shortcut on four coordinates, like a coloured corner patch. Then spread the same signal over 196 coordinates with the same $\ell_2$ norm, like a faint tint. For SGD with coupled $\ell_2$ regularisation (SGD+L2) nothing has happened. The two inputs differ by an orthogonal change of basis, the training trajectory is carried along by the same map, and over ten seeds SGD+L2 changes none of its 3{,}920 test predictions. AdamW reverses its verdict. Trained to the same loss and tested with the shortcut flipped, it is 29.9 percentage points (pp) more accurate than SGD+L2 when the shortcut sits on four coordinates and 22.9~pp less accurate when it is spread over 196 (Figure~\ref{fig:curves}).
+
+Networks take shortcuts when a simple feature predicts the label well enough~\citep{geirhos2020shortcut,shah2020pitfalls}. \citet{vasudeva2025rich} found Adam~\citep{kingma2015adam} less prone to this than SGD on a coloured corner patch on $14\times14$ MNIST, and left the effect of weight decay, and so of AdamW, open. \citet{depavia2025rotations} showed that rotating the data can remove Adam's advantage. Neither result separates the optimiser from the coordinates in which the shortcut happens to be written. \citet{xie2024implicit} give a handle: when full-batch AdamW with decoupled decay $\lambda$~\citep{loshchilov2019decoupled} converges, it reaches a KKT point of the training loss inside the box $\|W\|_{\max}\le 1/\lambda$. A box has faces aligned with the coordinate axes. The penalty of SGD+L2 is round.
+
+We test that handle by changing only the basis in which the shortcut is written, so that coupled $\ell_2$ methods are provably indifferent (Section~\ref{sec:setting}). At matched loss, AdamW's advantage over SGD+L2 changes sign between a 4-coordinate and a 196-coordinate shortcut, and SGD projected onto an $\ell_\infty$ box rather than an $\ell_2$ ball reproduces the change with the optimiser held fixed (Section~\ref{sec:verdicts}). The sign changes where the box stops capping each unit's alignment with the shortcut below the $\ell_2$ value (Section~\ref{sec:sweep}). The box does not explain everything: after a random rotation of the whole input AdamW keeps a small edge that box and ball do not show (Section~\ref{sec:rotations}). \codeavailability
+
+\section{A shortcut written in two bases}
+\label{sec:setting}
+
+\paragraph{Setting.} Each input is $x=(z,\ \alpha s\,u)\in\mathbb{R}^{196}\times\mathbb{R}^{196}$. The digit $z$ is a $14\times14$ MNIST image of a 0 ($y=0$) or of a 1 or 2 ($y=1$), with pixels in $[0,1]$; class-balanced sets hold 3{,}000 training, 1{,}000 validation and 1{,}960 test images. The shortcut has its own block: $u$ is a unit vector, $\alpha=2.5$, and on training images $s=2y-1$ with probability $\rho=0.95$ and $s=1-2y$ otherwise. Each test image appears with the shortcut aligned, removed ($s=0$) and reversed ($s=1-2y$); we report accuracy on the reversed copy, the worst group in the sense of~\citet{sagawa2020distributionally}. The direction $u_k=k^{-1/2}\sum_{j\le k}e_j$ spreads the shortcut over $k$ coordinates, so $\|u_k\|_2=1$ while $\|u_k\|_1=\sqrt{k}$. The network is $f_W(x)=\sum_{i=1}^{64}a_i[w_i^\top x]_+$ with fixed $a_i=\pm1/8$, as in~\citet{vasudeva2025rich}; only $W$ is trained (Appendix~\ref{app:controls} trains both layers). Every run takes 1{,}500 steps on mini-batches of 64 with the binary cross-entropy (BCE). We compare five constraint families: SGD+L2, $W\leftarrow W-\eta(\nabla L+\lambda W)$ with $\eta=0.1$; Adam+L2, the same penalty inside Adam's gradient, $\eta=10^{-3}$; AdamW with decoupled decay $\lambda$, $\eta=10^{-3}$; and plain SGD ($\eta=0.1$) projected after each step onto the ball $\|W\|_F\le R$ or onto the box $\|W\|_{\max}\le B$. The last two share optimiser, step size and data and differ only in the feasible set.
+
+\paragraph{Matching the loss.} Tighter regularisation buys a smaller norm with a worse fit, at a rate that differs by family, so we never compare families at equal strength. For each family and seed we walk along a grid of strengths (Appendix~\ref{app:details}) and linearly interpolate each metric at a target training BCE $\tau$; all 600 strength paths of the main sweep have non-decreasing BCE. The main text uses $\tau=0.10$, Appendix~\ref{app:tables} adds 0.06 and 0.14. Differences are paired by seed (shortcut signs, initialisation, mini-batch order) and summarised over ten seeds by the mean and a Student-$t$ 95\% interval.
+
+\begin{lemma}[Transport]
+\label{lem:transport}
+Let $T\in O(392)$. Replace every input $x$ by $Tx$ and the initialisation $W_0$ by $W_0T^\top$, and keep the mini-batch sequence. Then SGD+L2 and SGD projected onto a Frobenius ball produce the iterates $W_tT^\top$, so $f_{W_tT^\top}(Tx)=f_{W_t}(x)$ for every $x$ and $t$.
+\end{lemma}
+\begin{proof}
+Since $WT^\top Tx=Wx$, the loss at $WT^\top$ on the new inputs equals the loss at $W$ on the old ones, with gradient $\nabla L(W)\,T^\top$. The coupled update is linear in $(W,\nabla L)$, the projection rescales by $\min(1,R/\|W\|_F)$, and $\|WT^\top\|_F=\|W\|_F$. Induct on $t$.
+\end{proof}
+
+Every $u_k$ is the image of $u_4$ under a Householder reflection of the shortcut block, so the family $\{u_k\}$ is one problem in different orthonormal bases. In float32, SGD+L2 and the ball agree up to rounding: over ten seeds and five frames the largest logit change is $3.5\times10^{-5}$ and no test prediction changes, and in the whole sweep a single seed--strength pair of 250 differs between supports, by one test image (Appendix~\ref{app:controls}). Adam+L2, AdamW and the box act coordinate by coordinate, and the lemma does not cover them.
+
+\paragraph{What a box allows along one direction.} For one hidden unit with weights in a box of radius $B$, H\"older's inequality gives the largest reachable alignment with the shortcut,
+\begin{equation}
+\label{eq:cap}
+\max_{\|w\|_\infty\le B}\, w^\top u \;=\; B\,\|u\|_1 \;=\; B\sqrt{k}\quad\text{for } u=u_k,
+\end{equation}
+whereas a Frobenius ball offers the same reach along every unit direction. A 4-coordinate shortcut meets its cap at $2B$, a 196-coordinate one at $14B$. And because the box budgets each coordinate separately, a unit that grows along a dense shortcut gives up nothing on the digit's coordinates, where a ball makes the two compete for one budget. Equation~\eqref{eq:cap} describes a feasible set, not what training finds; Section~\ref{sec:sweep} measures how close trained networks come to it.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Same loss, opposite verdicts}
+\label{sec:verdicts}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig1_curves.pdf}
+\caption{Accuracy with the shortcut reversed against training BCE as each constraint tightens (mean of ten seeds), for a shortcut on (a)~4 and (b)~196 coordinates with the same $\ell_2$ norm. The dashed line marks the loss used in Table~\ref{tab:main} and Figure~\ref{fig:sweep}.}
+\label{fig:curves}
+\end{figure}
+
+In Figure~\ref{fig:curves} the two $\ell_2$ families draw one curve in both panels, as Lemma~\ref{lem:transport} requires: tighter $\ell_2$ regularisation reaches its loss by leaning on the shortcut, and reversed accuracy falls from 91.8\% to 8.5\%. On four coordinates, AdamW and the box level off and never fall below 69.2\% on our grids. Spread over 196, the same shortcut pulls them below the $\ell_2$ curves.
+
+\begin{table}[t]
+\floatconts{tab:main}{\caption{Training BCE 0.10, ten seeds. Accuracy (\%) with the shortcut reversed and removed, reversed accuracy after last-layer retraining (probe), alignment $\bar a=\frac1{64}\sum_i|w_i^\top u|$, and paired gaps (pp, 95\% intervals).}}{%
+\small
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & \multicolumn{2}{c}{reversed} & \multicolumn{2}{c}{removed} & \multicolumn{2}{c}{probe, reversed} & \multicolumn{2}{c}{alignment $\bar a$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+ & $k=4$ & $k=196$ & $k=4$ & $k=196$ & $k=4$ & $k=196$ & $k=4$ & $k=196$ \\
+\midrule
+\inputtable{tables/tab_main.tex}
+\bottomrule
+\end{tabular}}
+\end{table}
+
+At BCE 0.10 (Table~\ref{tab:main}), AdamW is 29.9~pp above SGD+L2 on the sparse shortcut, [+26.2, +33.6], and 22.9~pp below on the dense one, [$-$28.3, $-$17.5]. Box minus ball, the same optimiser with a different feasible set, gives 29.3~pp [+23.4, +35.2] and $-$26.3~pp [$-$29.0, $-$23.7]. With the shortcut removed, AdamW drops from 98.3\% to 94.3\% between the bases, so the dense shortcut has displaced part of the digit. Retraining only the last layer, in the spirit of deep feature reweighting~\citep{kirichenko2023last,izmailov2022feature}, recovers 82.8\% reversed accuracy from AdamW's features in the sparse basis and 38.7\% in the dense one, against 55.2\% for SGD+L2 in both. The basis has changed the hidden features, not only the readout.
+
+Adam+L2 stays with SGD+L2, at 46.4\% and 50.6\%. The lemma does not cover it, and its predictions move with the basis (up to 461 of 3{,}920 in the transport check), but all 36 of its paired intervals against SGD+L2, over twelve supports and three losses, contain zero. The basis dependence comes with the decoupled decay, not with Adam's preconditioner.
+
+\subsection{Where the sign changes}
+\label{sec:sweep}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig2_sweep.pdf}
+\caption{Training BCE 0.10, ten seeds. (a)~Paired gaps against support $k$ (bands: 95\% intervals); open markers: five random dense directions at $k=\|u\|_1^2$. (b)~Alignment $\bar a$ ($\ell_2$ families: SGD+L2, ball, Adam+L2); dashed, the box's cap $B\sqrt k$. (c)~Gaps after a Haar-random orthogonal map from $k=4$, colours as in (a): mean over five draws, bars spanning their 95\% intervals.}
+\label{fig:sweep}
+\end{figure}
+
+Across twelve supports (Figure~\ref{fig:sweep}a) both gaps shrink as the shortcut spreads. AdamW minus SGD+L2 starts at +46.4~pp on a single coordinate, stays above zero with 95\% confidence up to $k=9$, and is below zero from $k=25$. Box minus ball is above zero up to $k=4$ and below from $k=16$.
+
+Figure~\ref{fig:sweep}b shows why. The three $\ell_2$-type families reach $\bar a=0.084$ at every $k$. While the box's cap lies below that value the box sits on it (99\% of the cap at $k=4$) and holds $\bar a$ to 0.063; once the cap passes 0.084 the shortcut keeps growing to 0.148 at $k=196$, at 43\% of a cap it never reaches. By then 39\% of the box network's digit weights sit at the wall. Where $\bar a$ meets the $\ell_2$ value, 0.085 at $k=9$ for the box and 0.083 at $k=16$ for AdamW, the gap is indistinguishable from zero, at +1.8 and +1.5~pp. AdamW follows the box more softly. Its $\bar a$ is 0.064 at $k=4$ and 0.144 at $k=196$, at 57\% and 25\% of its nominal cap $\sqrt k/\lambda$. At this loss none of its shortcut weights comes within 10\% of $1/\lambda$; they get there only at training BCE of 0.13 or more and $k\le25$. Mini-batch AdamW does not sit on the face of its box;~\eqref{eq:cap} describes its geometry, not its iterates.
+
+\subsection{Random orthogonal maps}
+\label{sec:rotations}
+
+Figure~\ref{fig:sweep}c starts again from $u_4$ and applies five Haar-random orthogonal maps to one block or to the whole input. Rotating the shortcut block gives a generic dense direction, with $\|u\|_1$ between 11.12 and 11.56. Reading the sweep at $k=\|u\|_1^2$ predicts gaps of $-$18.9~pp for AdamW and $-$25.3~pp for box minus ball; the draws give $-$19.0 to $-$18.4 and $-$25.2 to $-$25.1. The support was only ever a stand-in for $\|u\|_1$. Rotating the digit block makes the digit dense instead: the $\ell_1/\ell_2$ ratio of its class-mean difference rises from 8.3 to between 10.92 and 11.41, the box leaves it more room, and the gaps grow to between +43.5 and +44.2~pp for AdamW and box minus ball to between +45.8 and +46.5~pp.
+
+Rotating the whole input makes both features dense. Box minus ball then lies between $-$1.2 and +1.9~pp, and every one of its five intervals contains zero, as~\eqref{eq:cap} suggests when neither feature has an $\ell_1$ advantage. AdamW keeps +5.8 to +8.4~pp over SGD+L2, with every interval above zero. Adam+L2 sits at +3.0 to +3.4~pp with every interval containing zero, so these runs cannot say whether this residual comes from Adam's step or from the decay.
+
+\subsection{Controls}
+\label{sec:controls}
+
+With $\rho=0.5$ the shortcut carries no label information, and every family keeps reversed accuracy between 97.2\% and 99.4\%, with at most 0.9\% of predictions changed by reversing the shortcut. Training the second layer and biases keeps the sign change, at +33.2 and $-$20.8~pp for $k=4$ and $k=196$. Halving or doubling every step size, or doubling the steps, gives AdamW gaps of +29.2 to +35.4~pp and $-$20.9 to $-$18.3~pp. Without regularisation our code reproduces the corner-patch experiment of~\citet{vasudeva2025rich}: 66.2\% reversed-patch accuracy for SGD and 90.2\% for Adam, against their 66.6\% and 86.0\% (Appendix~\ref{app:controls}).
+
+\section{Related work, limitations and conclusion}
+\label{sec:conclusion}
+
+Optimisers choose among the solutions that fit the data~\citep{gunasekar2018characterizing,wilson2017marginal}, and sign-based and adaptive methods are tied to $\ell_\infty$ geometry~\citep{bernstein2018signsgd,balles2018dissecting,xie2025adam,zhang2024implicit,xie2024implicit}. Adam's dependence on the basis has been shown for training speed~\citep{zhang2025understanding} and for feature richness~\citep{depavia2025rotations}; networks favour simple features~\citep{kalimeris2019sgd,shah2020pitfalls,morwani2023simplicity}, and worst-group accuracy and last-layer retraining are standard tools for measuring it~\citep{sagawa2020distributionally,kirichenko2023last}. We add a case where the basis sets the sign of AdamW's effect on a spurious feature, with a projection control for the constraint set.
+
+\paragraph{Scope.} This is one task, one small network and a shortcut in its own block of inputs. Real shortcuts overlap with the object, and deep networks re-encode their inputs, so for AdamW the relevant coordinates are those of each layer's parameters rather than the pixels. Matching relies on interpolation along finite grids, although every path is monotone and AdamW's gap changes sign between $k=4$ and $k=196$ at all three losses. Equation~\eqref{eq:cap} bounds one unit in a box; it is not a theorem about the trained network, and the residual after a full rotation is unexplained.
+
+\paragraph{What changes.} Whether AdamW protects a network from a shortcut is not a property of AdamW alone. It depends on how many coordinates the shortcut occupies, $\|u\|_1/\|u\|_2$, relative to the features it competes with, and coupled $\ell_2$ regularisation cannot see that quantity. A corner patch and a tint of equal energy are the same problem for SGD+L2 and opposite problems for AdamW.

@@ -1,0 +1,14 @@
+E1: 8280 runs
+E1 done in 251.2s
+E2: 6600 runs
+E2 done in 224.3s
+E4: 840 runs
+E4 done in 38.6s
+E5: 1320 runs
+E5 done in 56.6s
+E6: 20 runs
+E6 done in 5.6s
+E7: transport identity check
+E7 done in 87.0s
+E2: 8550 runs
+E2 done in 300.2s

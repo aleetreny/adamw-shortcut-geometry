@@ -1,0 +1,40 @@
+% Anonymous submission for OPT 2027: Optimization for Machine Learning (NeurIPS 2027 workshop).
+% Official OPT style files (opt2026.cls, jmlr.cls, jmlrutils.sty) are used unmodified; the OPT 2027
+% class has not been released yet. The two commands below set the 2027 header line and review notice
+% through the class's own interface (\jmlrproceedings and \author), exactly as opt2026.cls does.
+\documentclass[anon]{opt2026}
+\jmlrproceedings{wcp}{OPT2027: 19th Annual Workshop on Optimization for Machine Learning}
+\author{author names withheld\\[2em] Under Review for OPT 2027}
+
+% XeTeX (tectonic) needs T1 encoding to load the Times (NimbusRomNo9L) fonts that jmlr.cls selects,
+% so the output matches the official sample.pdf.
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{placeins}
+
+\newcommand{\codeavailability}{Code, per-run results and a script that regenerates every table and quoted number from them are provided as supplementary material.}
+
+\title[AdamW, sparse and dense shortcuts]{AdamW Resists Sparse Shortcuts and Amplifies Dense Ones}
+
+% Generated table bodies are read with the primitive \input so that booktabs rules work inside tabular.
+\makeatletter
+\newcommand{\inputtable}[1]{\@@input #1 }
+\makeatother
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract}
+\end{abstract}
+
+\input{sections/body}
+
+\bibliography{references}
+
+\clearpage
+\appendix
+\input{sections/appendix}
+
+\end{document}

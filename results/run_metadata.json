@@ -1,0 +1,21 @@
+{
+  "python": "3.11.16",
+  "torch": "2.15.0",
+  "numpy": "1.26.4",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "processor": "arm",
+  "E3_seconds": 14.1,
+  "E3_rows": 300,
+  "E1_seconds": 251.2,
+  "E1_rows": 8280,
+  "E2_seconds": 300.2,
+  "E2_rows": 8550,
+  "E4_seconds": 38.6,
+  "E4_rows": 840,
+  "E5_seconds": 56.6,
+  "E5_rows": 1320,
+  "E6_seconds": 5.6,
+  "E6_rows": 20,
+  "E7_seconds": 87.0,
+  "E7_rows": 250
+}
