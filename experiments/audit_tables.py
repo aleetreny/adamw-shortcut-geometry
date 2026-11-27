@@ -326,11 +326,11 @@ def claims(d):
     assert gap[("AdamW", 4)][0] > 0 > gap[("AdamW", 196)][0]
     c("abstract", "headline", f"AdamW is {gap[('AdamW', 4)][0]:.1f} percentage points more accurate than SGD+L2 when the "
       f"four-coordinate shortcut is reversed at test time, and {-gap[('AdamW', 196)][0]:.1f} points less accurate")
-    c("body", "headline", "it copes with a reversed shortcut far better than SGD+L2 when the signal is concentrated, and far worse when it is spread out"
+    c("body", "headline", "it handles a reversed shortcut much better than SGD+L2 when the shortcut is concentrated and much worse when it is spread out"
       if gap[("AdamW", 4)][1] > 0 and gap[("AdamW", 196)][2] < 0 else "headline signs fail")
     inv = e7[e7["method"].isin(["SGD", "Ball"])]
     assert int(e7[e7["method"] == "SGD"]["n_pred_diff"].sum()) == 0
-    c("body", "intro_no_change", "SGD+L2 does not move a single one of its 3,920 test predictions")
+    c("body", "intro_no_change", "SGD+L2 does not change any of its 3,920 test predictions between them")
     # ---- section 2
     rho = e1[e1["rho"] == 0.95]
     lowest = bool((rho["rev_acc"] <= rho[["same_acc", "neut_acc"]].min(axis=1)).all())
@@ -379,13 +379,13 @@ def claims(d):
     c("body", "adam_cover", f"all {n_all} of its paired intervals against SGD+L2" if n_cover == n_all else "not all cover")
     # ---- section 3.2
     kz = g["core_mean_difference_pixel_basis"]
-    c("body", "guess", f"has an \\ell_1/\\ell_2 ratio of {kz:.1f}")
+    c("body", "guess", f"where \\sqrt k reaches {kz:.1f}, the \\ell_1/\\ell_2 ratio of the digit's class-mean difference")
     c("body", "guess_k", f"near k\\approx{round(kz ** 2)}")
     sw = {}
     for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
         dd = A.paired_diff(mt, a, b, by=("k",)).set_index("k")
         sw[a] = (dd[dd["lo"] > 0].index.max(), dd[dd["hi"] < 0].index.min(), dd)
-    c("body", "sweep_sign", f"somewhere between {sw['AdamW'][0]} and {sw['AdamW'][1]} coordinates for AdamW and between "
+    c("body", "sweep_sign", f"much earlier, between {sw['AdamW'][0]} and {sw['AdamW'][1]} coordinates for AdamW and between "
       f"{sw['Box'][0]} and {sw['Box'][1]} for the box, judging by where the pointwise 95% intervals leave zero")
     al = A.matched(e1, TAU, metric="sc_align_mean_abs").groupby(["k", "method"])["sc_align_mean_abs"].mean().unstack()
     assert f"{al['SGD'].mean():.3f}" == f"{al['Ball'].mean():.3f}"
@@ -429,10 +429,10 @@ def claims(d):
     pooled_box = A.t_ci((pf["Box"] - pf["Ball"]).groupby(level="seed").mean().to_numpy())
     c("body", "rot_full_box", f"Box minus ball is {pooled_box[0]:+.1f} pp {ci(pooled_box)} when the five draws are pooled within each seed")
     ra = rng("full", "AdamW", "SGD")
-    c("body", "rot_full_adamw", f"AdamW, however, keeps {ra['mean'].min():+.1f} to {ra['mean'].max():+.1f} pp over SGD+L2"
+    c("body", "rot_full_adamw", f"whereas AdamW keeps {ra['mean'].min():+.1f} to {ra['mean'].max():+.1f} pp over SGD+L2"
       if (ra["lo"] > 0).all() else "adamw full not all above zero")
     pooled = A.t_ci((pf["AdamW"] - pf["Adam"]).groupby(level="seed").mean().to_numpy())
-    c("body", "rot_full_vs_adam", f"{pooled[0]:+.1f} pp {ci(pooled)} over Adam+L2. It is exploratory, on five maps")
+    c("body", "rot_full_vs_adam", f"{pooled[0]:+.1f} pp {ci(pooled)} over Adam+L2. This difference is exploratory, measured on five maps")
     # ---- section 3.4 (how far the reversal travels)
     e8 = d["e8_confirmation"]
     fresh = [e8_contrasts(e8, cond, False)[1] for cond, _, rel in E8_ROWS[:3]]
@@ -449,7 +449,7 @@ def claims(d):
     c("appendix", "worst_group_nums", f"gives AdamW gaps of {min(w[0][0] for w in wg):+.1f} to {max(w[0][0] for w in wg):+.1f} pp on four "
       f"coordinates and {min(w[1][0] for w in wg):.1f} to {max(w[1][0] for w in wg):.1f} pp on 196")
     _, weak = e8_contrasts(e8, (0, 1.25, 0.95), False)
-    c("body", "weak_alpha", "So does a weaker shortcut (\\alpha=1.25)" if all(weak[(m, 4)][1] > 0 and weak[(m, 196)][2] < 0
+    c("body", "weak_alpha", "so does a weaker shortcut (\\alpha=1.25)" if all(weak[(m, 4)][1] > 0 and weak[(m, 196)][2] < 0
                                                                             for m in ("AdamW", "Box")) else "alpha 1.25 fails")
     _, strong = e8_contrasts(e8, (0, 5.0, 0.95), False)
     c("body", "strong_alpha", "the dense-basis penalty disappears" if all(strong[(m, 196)][1] <= 0 <= strong[(m, 196)][2]
@@ -461,13 +461,13 @@ def claims(d):
     _, r8 = e8_contrasts(e8, (0, 2.5, 0.80), True)
     ok_rel = (all(r_[(m, 196)][2] < 0 for r_ in (r9, r8) for m in ("AdamW", "Box"))
               and all(r9[(m, 4)][1] > 0 for m in ("AdamW", "Box")) and not any(r8[(m, 4)][1] > 0 for m in ("AdamW", "Box")))
-    c("body", "rho_relative", "the dense penalty comes back at both levels and the sparse advantage only at 90%" if ok_rel else "rho relative fails")
+    c("body", "rho_relative", "the dense penalty returns at both levels and the sparse advantage only at 90%" if ok_rel else "rho relative fails")
     df9 = e9_frame(d)
     mt9 = A.matched(df9, TAU)
     ok9 = all(contrast(mt9, m, "SGD", ("k",), k=4)[1] > 0 and contrast(mt9, m, "SGD", ("k",), k=196)[2] < 0 for m in ("SignW", "AdamWcos"))
     sgdm = d["e9_optimisers"][d["e9_optimisers"]["method"] == "SGDm"]
     inv_m = sgdm.groupby(["seed", "param"])["rev_acc"].agg(lambda s_: s_.max() - s_.min()).max() == 0
-    c("body", "optimisers", "Plain sign descent with decoupled decay shows it, and so does AdamW with a cosine schedule, while SGD "
+    c("body", "optimisers", "Sign descent with decoupled decay and AdamW with a cosine schedule show it as well, while SGD "
       "with momentum and coupled L2 stays basis-invariant" if (ok9 and inv_m) else "optimiser claim fails")
     sw_ = d["e9_optimisers"][d["e9_optimisers"]["method"] == "SignW"]
     bad = []
