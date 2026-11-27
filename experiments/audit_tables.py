@@ -326,10 +326,11 @@ def claims(d):
     assert gap[("AdamW", 4)][0] > 0 > gap[("AdamW", 196)][0]
     c("abstract", "headline", f"AdamW is {gap[('AdamW', 4)][0]:.1f} percentage points more accurate than SGD+L2 when the "
       f"four-coordinate shortcut is reversed at test time, and {-gap[('AdamW', 196)][0]:.1f} points less accurate")
-    c("body", "headline", "it handles a reversed shortcut better than SGD+L2 when the signal is concentrated and worse when it is spread out")
+    c("body", "headline", "it copes with a reversed shortcut far better than SGD+L2 when the signal is concentrated, and far worse when it is spread out"
+      if gap[("AdamW", 4)][1] > 0 and gap[("AdamW", 196)][2] < 0 else "headline signs fail")
     inv = e7[e7["method"].isin(["SGD", "Ball"])]
     assert int(e7[e7["method"] == "SGD"]["n_pred_diff"].sum()) == 0
-    c("body", "intro_no_change", "SGD+L2 does not change a single one of its 3,920 test predictions")
+    c("body", "intro_no_change", "SGD+L2 does not move a single one of its 3,920 test predictions")
     # ---- section 2
     rho = e1[e1["rho"] == 0.95]
     lowest = bool((rho["rev_acc"] <= rho[["same_acc", "neut_acc"]].min(axis=1)).all())
@@ -359,14 +360,14 @@ def claims(d):
     pcols = [c_ for c_ in e10.columns if c_.startswith("probe_")]
     neut_levels = pd.concat([A.matched(e10, TAU, metric=c_).groupby(["k", "method"])[c_].mean()
                              for c_ in pcols if c_.endswith("_neut")]) * 100
-    c("body", "probe_neutral", f"decode the digit at {neut_levels.min():.1f}-{neut_levels.max():.1f}% for every family")
+    c("body", "probe_neutral", f"still decode it at {neut_levels.min():.1f}-{neut_levels.max():.1f}% for every family")
     k4_ahead, k196_signs = True, set()
     for c_ in [c_ for c_ in pcols if c_.endswith("_rev")]:
         mt_ = A.matched(e10, TAU, metric=c_)
         for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
             k4_ahead &= contrast(mt_, a, b, ("k",), metric=c_, k=4)[1] > 0
             k196_signs.add(np.sign(contrast(mt_, a, b, ("k",), metric=c_, k=196)[0]))
-    c("body", "probe_decoders", "every decoder we tried keeps AdamW and the box ahead on four coordinates, but on 196 the sign "
+    c("body", "probe_decoders", "every decoder I tried keeps AdamW and the box ahead on four coordinates, while on 196 the sign "
       "depends on the decoder" if (k4_ahead and k196_signs == {-1.0, 1.0}) else "probe claim fails")
     c("appendix", "adam_moves", f"Adam+L2 changes between {int(e7[e7['method'] == 'Adam']['n_pred_diff'].min())} and {int(e7[e7['method'] == 'Adam']['n_pred_diff'].max())}")
     c("body", "adam_change", f"its gap to SGD+L2 changes by {inter['Adam'][0]:+.1f} pp {ci(inter['Adam'])} between the two bases")
@@ -384,8 +385,8 @@ def claims(d):
     for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
         dd = A.paired_diff(mt, a, b, by=("k",)).set_index("k")
         sw[a] = (dd[dd["lo"] > 0].index.max(), dd[dd["hi"] < 0].index.min(), dd)
-    c("body", "sweep_sign", f"AdamW's pointwise 95% intervals are above zero through k={sw['AdamW'][0]} and below zero from "
-      f"k={sw['AdamW'][1]}. The box's intervals are above zero through k={sw['Box'][0]} and below zero from k={sw['Box'][1]}")
+    c("body", "sweep_sign", f"somewhere between {sw['AdamW'][0]} and {sw['AdamW'][1]} coordinates for AdamW and between "
+      f"{sw['Box'][0]} and {sw['Box'][1]} for the box, judging by where the pointwise 95% intervals leave zero")
     al = A.matched(e1, TAU, metric="sc_align_mean_abs").groupby(["k", "method"])["sc_align_mean_abs"].mean().unstack()
     assert f"{al['SGD'].mean():.3f}" == f"{al['Ball'].mean():.3f}"
     dev = (al["Adam"] - al["SGD"]).abs().max()
@@ -421,17 +422,17 @@ def claims(d):
     c("body", "rot_pred", f"gives {pred['AdamW']:.1f} pp for AdamW and {pred['Box']:.1f} pp for box minus ball, and the draws give "
       f"{ra['mean'].min():.1f} to {ra['mean'].max():.1f} and {rb['mean'].min():.1f} to {rb['mean'].max():.1f}")
     kzr = [g[f"core_mean_difference_core_rotation_{int(q)}"] for q in qs]
-    c("body", "rot_core_kappa", f"(ratio {kz:.1f} to about {round(np.mean(kzr))})" if max(kzr) - min(kzr) < 1 else "kappa spread")
+    # (removed from the text: rot_core_kappa, reported in Table 4)
     ra, rb = rng("core", "AdamW", "SGD"), rng("core", "Box", "Ball")
-    c("body", "rot_core_gaps", f"to about {round(ra['mean'].mean()):+d} pp for AdamW and {round(rb['mean'].mean()):+d} pp for the box")
+    # (removed from the text: rot_core_gaps, reported in Table 4)
     pf = mr[mr["frame"] == "full"].pivot_table(index=["frame_arg", "seed"], columns="method", values="rev_acc") * 100
     pooled_box = A.t_ci((pf["Box"] - pf["Ball"]).groupby(level="seed").mean().to_numpy())
-    c("body", "rot_full_box", f"Box minus ball is then {pooled_box[0]:+.1f} pp {ci(pooled_box)} when the five draws are pooled within each seed")
+    c("body", "rot_full_box", f"Box minus ball is {pooled_box[0]:+.1f} pp {ci(pooled_box)} when the five draws are pooled within each seed")
     ra = rng("full", "AdamW", "SGD")
-    c("body", "rot_full_adamw", f"AdamW keeps {ra['mean'].min():+.1f} to {ra['mean'].max():+.1f} pp over SGD+L2"
+    c("body", "rot_full_adamw", f"AdamW, however, keeps {ra['mean'].min():+.1f} to {ra['mean'].max():+.1f} pp over SGD+L2"
       if (ra["lo"] > 0).all() else "adamw full not all above zero")
     pooled = A.t_ci((pf["AdamW"] - pf["Adam"]).groupby(level="seed").mean().to_numpy())
-    c("body", "rot_full_vs_adam", f"{pooled[0]:+.1f} pp {ci(pooled)} over Adam+L2, an exploratory difference on five maps")
+    c("body", "rot_full_vs_adam", f"{pooled[0]:+.1f} pp {ci(pooled)} over Adam+L2. It is exploratory, on five maps")
     # ---- section 3.4 (how far the reversal travels)
     e8 = d["e8_confirmation"]
     fresh = [e8_contrasts(e8, cond, False)[1] for cond, _, rel in E8_ROWS[:3]]
@@ -448,7 +449,7 @@ def claims(d):
     c("appendix", "worst_group_nums", f"gives AdamW gaps of {min(w[0][0] for w in wg):+.1f} to {max(w[0][0] for w in wg):+.1f} pp on four "
       f"coordinates and {min(w[1][0] for w in wg):.1f} to {max(w[1][0] for w in wg):.1f} pp on 196")
     _, weak = e8_contrasts(e8, (0, 1.25, 0.95), False)
-    c("body", "weak_alpha", "The reversal holds for a weaker shortcut (\\alpha=1.25) too" if all(weak[(m, 4)][1] > 0 and weak[(m, 196)][2] < 0
+    c("body", "weak_alpha", "So does a weaker shortcut (\\alpha=1.25)" if all(weak[(m, 4)][1] > 0 and weak[(m, 196)][2] < 0
                                                                             for m in ("AdamW", "Box")) else "alpha 1.25 fails")
     _, strong = e8_contrasts(e8, (0, 5.0, 0.95), False)
     c("body", "strong_alpha", "the dense-basis penalty disappears" if all(strong[(m, 196)][1] <= 0 <= strong[(m, 196)][2]
@@ -460,13 +461,13 @@ def claims(d):
     _, r8 = e8_contrasts(e8, (0, 2.5, 0.80), True)
     ok_rel = (all(r_[(m, 196)][2] < 0 for r_ in (r9, r8) for m in ("AdamW", "Box"))
               and all(r9[(m, 4)][1] > 0 for m in ("AdamW", "Box")) and not any(r8[(m, 4)][1] > 0 for m in ("AdamW", "Box")))
-    c("body", "rho_relative", "the dense penalty returns at both levels and the sparse advantage only at 90%" if ok_rel else "rho relative fails")
+    c("body", "rho_relative", "the dense penalty comes back at both levels and the sparse advantage only at 90%" if ok_rel else "rho relative fails")
     df9 = e9_frame(d)
     mt9 = A.matched(df9, TAU)
     ok9 = all(contrast(mt9, m, "SGD", ("k",), k=4)[1] > 0 and contrast(mt9, m, "SGD", ("k",), k=196)[2] < 0 for m in ("SignW", "AdamWcos"))
     sgdm = d["e9_optimisers"][d["e9_optimisers"]["method"] == "SGDm"]
     inv_m = sgdm.groupby(["seed", "param"])["rev_acc"].agg(lambda s_: s_.max() - s_.min()).max() == 0
-    c("body", "optimisers", "It appears with plain sign descent under decoupled decay and with AdamW under a cosine schedule, while SGD "
+    c("body", "optimisers", "Plain sign descent with decoupled decay shows it, and so does AdamW with a cosine schedule, while SGD "
       "with momentum and coupled L2 stays basis-invariant" if (ok9 and inv_m) else "optimiser claim fails")
     sw_ = d["e9_optimisers"][d["e9_optimisers"]["method"] == "SignW"]
     bad = []
@@ -491,14 +492,14 @@ def claims(d):
     c("appendix", "lin_unconstrained", f"({un['a']:.4f},{un['b']:.4f}), lies outside that disc")
     # ---- section 3.4
     sm = e3.groupby(["k", "method", "param"])[["rev_acc", "neut_acc", "flip_rate"]].mean()
-    c("body", "neg_range", f"stays between {100 * sm['rev_acc'].min():.1f}% and {100 * sm['rev_acc'].max():.1f}%")
+    c("body", "neg_range", f"({100 * sm['rev_acc'].min():.1f}-{100 * sm['rev_acc'].max():.1f}% reversed accuracy for every family)")
     m4 = A.matched(e4, TAU)
     m5 = A.matched(e5, TAU, keys=("steps", "lr_mult", "k"))
     ahead = [contrast(m4, "AdamW", "SGD", ("k",), k=4)[0]] + [
         contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s_, lr_mult=l_, k=4)[0] for s_, l_ in ((1500, 0.5), (1500, 2.0), (3000, 1.0))]
     behind = [-contrast(m4, "AdamW", "SGD", ("k",), k=196)[0]] + [
         -contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s_, lr_mult=l_, k=196)[0] for s_, l_ in ((1500, 0.5), (1500, 2.0), (3000, 1.0))]
-    c("body", "controls", "The AdamW gap keeps its sign at each support when we train the second layer and biases, "
+    c("body", "controls", "the AdamW gap keeps its sign at each support when I train the second layer and biases, "
       "halve or double the step sizes, or double the number of steps" if min(ahead) > 0 and min(behind) > 0 else "control signs fail")
     vv = e6[e6["variant"] == "full_imbalanced"].groupby("method")
     rvv = vv["rev_acc"].agg(["mean", "std"]) * 100
@@ -542,7 +543,7 @@ def claims(d):
       f"{100 * sm.loc[(196, 'AdamW', 30.0), 'rev_acc']:.1f}%")
     c("appendix", "vasudeva_sd", f"{rvv.loc['SGD', 'mean']:.1f}\\pm{rvv.loc['SGD', 'std']:.1f}% reversed-patch accuracy for SGD and "
       f"{rvv.loc['Adam', 'mean']:.1f}\\pm{rvv.loc['Adam', 'std']:.1f}% for Adam")
-    c("appendix", "vasudeva_gap", f"our Adam figure is {rvv.loc['Adam', 'mean'] - 86.0:.1f} points higher")
+    c("appendix", "vasudeva_gap", f"my Adam figure is {rvv.loc['Adam', 'mean'] - 86.0:.1f} points higher")
     st = vv["steps"].agg(["mean", "std"])
     c("appendix", "vasudeva_steps", f"{st.loc['SGD', 'mean']:,.0f}\\pm{st.loc['SGD', 'std']:.0f} steps and Adam after "
       f"{st.loc['Adam', 'mean']:.0f}\\pm{st.loc['Adam', 'std']:.0f}")
