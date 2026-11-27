@@ -326,8 +326,7 @@ def claims(d):
     assert gap[("AdamW", 4)][0] > 0 > gap[("AdamW", 196)][0]
     c("abstract", "headline", f"AdamW is {gap[('AdamW', 4)][0]:.1f} percentage points more accurate than SGD+L2 when the "
       f"four-coordinate shortcut is reversed at test time, and {-gap[('AdamW', 196)][0]:.1f} points less accurate")
-    c("body", "headline", f"beats SGD+L2 by {gap[('AdamW', 4)][0]:.1f} percentage points (pp) when the shortcut sits on four "
-      f"coordinates and loses to it by {-gap[('AdamW', 196)][0]:.1f} pp")
+    c("body", "headline", "it handles a reversed shortcut better than SGD+L2 when the signal is concentrated and worse when it is spread out")
     inv = e7[e7["method"].isin(["SGD", "Ball"])]
     assert int(e7[e7["method"] == "SGD"]["n_pred_diff"].sum()) == 0
     c("body", "intro_no_change", "SGD+L2 does not change a single one of its 3,920 test predictions")
@@ -337,7 +336,7 @@ def claims(d):
     c("body", "reversed_lowest", "the lowest of the three in every run" if lowest else "not lowest")
     paths = e1.groupby(["k", "method", "seed"]).ngroups
     widths = e1.groupby(["k", "method", "seed"]).apply(lambda gg: _bracket_width(gg, TAU))
-    c("body", "paths", f"all {paths} strength paths of the main sweep have non-decreasing BCE, and the bracketing grid points "
+    c("body", "paths", f"All {paths} strength paths of the main sweep have non-decreasing BCE, and the bracketing grid points "
       f"are at most {np.ceil(1000 * widths.max()) / 1000:.3f} apart in BCE" if A.monotone_fraction(e1) == 1.0 else "paths")
     c("appendix", "bracket_median", f"at most {np.ceil(1000 * widths.max()) / 1000:.3f} apart in BCE (median {widths.median():.3f})")
     assert inv["n_pred_diff"].sum() == 0
@@ -385,14 +384,14 @@ def claims(d):
     for a, b in (("AdamW", "SGD"), ("Box", "Ball")):
         dd = A.paired_diff(mt, a, b, by=("k",)).set_index("k")
         sw[a] = (dd[dd["lo"] > 0].index.max(), dd[dd["hi"] < 0].index.min(), dd)
-    c("body", "sweep_sign", f"AdamW's gap is above zero with 95% confidence up to k={sw['AdamW'][0]} and below from "
-      f"k={sw['AdamW'][1]}; the box's is above zero up to k={sw['Box'][0]} and below from k={sw['Box'][1]}")
+    c("body", "sweep_sign", f"AdamW's pointwise 95% intervals are above zero through k={sw['AdamW'][0]} and below zero from "
+      f"k={sw['AdamW'][1]}. The box's intervals are above zero through k={sw['Box'][0]} and below zero from k={sw['Box'][1]}")
     al = A.matched(e1, TAU, metric="sc_align_mean_abs").groupby(["k", "method"])["sc_align_mean_abs"].mean().unstack()
     assert f"{al['SGD'].mean():.3f}" == f"{al['Ball'].mean():.3f}"
     dev = (al["Adam"] - al["SGD"]).abs().max()
     c("body", "align_l2", f"\\bar a={al['SGD'].mean():.3f}, at every k, and Adam+L2 stays within {np.ceil(1000 * dev) / 1000:.3f} of it")
     fr = A.matched(e1, TAU, metric="sc_align_frac_of_box_bound").groupby(["k", "method"])["sc_align_frac_of_box_bound"].mean().unstack()
-    c("body", "box_on_cap", f"({100 * fr.loc[4, 'Box']:.0f}% of it)")
+    c("body", "box_on_cap", f"({100 * fr.loc[4, 'Box']:.0f}% at k=4)")
     cs = A.matched(e1, TAU, metric="core_sat_frac").groupby(["k", "method"])["core_sat_frac"].mean().unstack()
     c("body", "box_dense", f"to {100 * fr.loc[196, 'Box']:.0f}% of a cap it never reaches at k=196, while "
       f"{100 * cs.loc[196, 'Box']:.0f}% of the digit's weights sit within 10% of the wall")
@@ -436,11 +435,8 @@ def claims(d):
     # ---- section 3.4 (how far the reversal travels)
     e8 = d["e8_confirmation"]
     fresh = [e8_contrasts(e8, cond, False)[1] for cond, _, rel in E8_ROWS[:3]]
-    a4 = [f_[("AdamW", 4)][0] for f_ in fresh]
-    a196 = [f_[("AdamW", 196)][0] for f_ in fresh]
     ok_fresh = all(f_[(m, 4)][1] > 0 and f_[(m, 196)][2] < 0 for f_ in fresh for m in ("AdamW", "Box"))
-    c("body", "fresh", f"AdamW between {min(a4):+.1f} and {max(a4):+.1f} pp on four coordinates and between {min(a196):.1f} and "
-      f"{max(a196):.1f} pp on 196 (five seeds)" if ok_fresh else "fresh splits fail")
+    c("body", "fresh", f"{words[len(fresh)].capitalize()} fresh digit splits reproduce the reversal" if ok_fresh else "fresh splits fail")
     wg = []
     for cond, _, _ in E8_ROWS[:3]:
         g_ = e8[(e8["split_seed"] == cond[0]) & (e8["alpha"] == cond[1]) & (e8["rho"] == cond[2])]
@@ -452,7 +448,7 @@ def claims(d):
     c("appendix", "worst_group_nums", f"gives AdamW gaps of {min(w[0][0] for w in wg):+.1f} to {max(w[0][0] for w in wg):+.1f} pp on four "
       f"coordinates and {min(w[1][0] for w in wg):.1f} to {max(w[1][0] for w in wg):.1f} pp on 196")
     _, weak = e8_contrasts(e8, (0, 1.25, 0.95), False)
-    c("body", "weak_alpha", "a weaker shortcut (\\alpha=1.25) does too" if all(weak[(m, 4)][1] > 0 and weak[(m, 196)][2] < 0
+    c("body", "weak_alpha", "The reversal holds for a weaker shortcut (\\alpha=1.25) too" if all(weak[(m, 4)][1] > 0 and weak[(m, 196)][2] < 0
                                                                             for m in ("AdamW", "Box")) else "alpha 1.25 fails")
     _, strong = e8_contrasts(e8, (0, 5.0, 0.95), False)
     c("body", "strong_alpha", "the dense-basis penalty disappears" if all(strong[(m, 196)][1] <= 0 <= strong[(m, 196)][2]
@@ -502,8 +498,8 @@ def claims(d):
         contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s_, lr_mult=l_, k=4)[0] for s_, l_ in ((1500, 0.5), (1500, 2.0), (3000, 1.0))]
     behind = [-contrast(m4, "AdamW", "SGD", ("k",), k=196)[0]] + [
         -contrast(m5, "AdamW", "SGD", ("steps", "lr_mult", "k"), steps=s_, lr_mult=l_, k=196)[0] for s_, l_ in ((1500, 0.5), (1500, 2.0), (3000, 1.0))]
-    c("body", "controls", f"{int(np.floor(min(ahead)))} to {int(np.ceil(max(ahead)))} pp ahead on four coordinates, "
-      f"{int(np.floor(min(behind)))} to {int(np.ceil(max(behind)))} pp behind on 196")
+    c("body", "controls", "The AdamW gap keeps its sign at each support when we train the second layer and biases, "
+      "halve or double the step sizes, or double the number of steps" if min(ahead) > 0 and min(behind) > 0 else "control signs fail")
     vv = e6[e6["variant"] == "full_imbalanced"].groupby("method")
     rvv = vv["rev_acc"].agg(["mean", "std"]) * 100
     c("appendix", "vasudeva", f"{rvv.loc['SGD', 'mean']:.1f}\\pm{rvv.loc['SGD', 'std']:.1f}% reversed-patch accuracy for SGD")
@@ -577,7 +573,7 @@ def readme_claims(d):
     n_rows = sum(len(d[n_]) for n_ in ("e1_support_sweep", "e2_rotations", "e3_negative_control", "e4_trainable_head",
                                        "e5_sensitivity", "e6_vasudeva_replication", "e7_transport_identity",
                                        "e8_confirmation", "e9_optimisers", "e10_probe_sensitivity"))
-    R.append(("readme_runs", f"{n_rows + len(d['e7_transport_identity']) // 5:,} short CPU training runs, {n_rows:,} result rows"))
+    R.append(("readme_runs", f"{n_rows + len(d['e7_transport_identity']) // 5:,} short CPU training runs and produces {n_rows:,} result rows"))
     return R
 
 
