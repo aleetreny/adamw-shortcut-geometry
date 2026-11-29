@@ -68,7 +68,7 @@ The [anonymous OPT version](paper/opt2027_submission.pdf) uses the official OPT 
 
 ```bibtex
 @misc{treny2026adamwshortcuts,
-  author       = {Treny, Alejandro},
+  author       = {Treny Ortega, Alejandro},
   title        = {Spreading a Shortcut Can Reverse {AdamW}'s Advantage over {L2}},
   year         = {2026},
   howpublished = {Preprint},
