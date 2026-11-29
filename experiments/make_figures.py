@@ -134,6 +134,7 @@ def fig_sweep(e1, e2, geom):
     ax.set_xlabel(r"shortcut support $k$")
     ax.set_ylabel(r"gap in reversed accuracy (pp)")
     ax.set_title("(a) loss-matched gap", loc="left", color=INK)
+    ax.set_ylim(-33, 66)
     ax.legend(frameon=False, loc="upper right", fontsize=6.3, handlelength=1.6, borderaxespad=0.1)
     _grid(ax)
 
@@ -142,13 +143,13 @@ def fig_sweep(e1, e2, geom):
     rad = A.matched(e1[e1["method"] == "Box"], tau, metric="param").groupby("k")["param"].mean()
     bx.plot(ks, al["SGD"].loc[ks].to_numpy(), color=COL["SGD"], lw=1.3, marker="o", ms=3.0,
             markeredgecolor="white", markeredgewidth=0.4, label="SGD+L2", zorder=3)
-    bx.plot(ks, al["Adam"].loc[ks].to_numpy(), color=COL["Adam"], lw=1.0, ls=(0, (4, 2)), label="Adam+L2", zorder=2)
+    bx.plot(ks, al["Adam"].loc[ks].to_numpy(), color=COL["Adam"], lw=1.1, ls=(0, (3, 2)), label="Adam+L2", zorder=4)
     bx.plot(ks, al["AdamW"].loc[ks].to_numpy(), color=COL["AdamW"], lw=1.3, marker="s", ms=3.0,
             markeredgecolor="white", markeredgewidth=0.4, label="AdamW", zorder=3)
     bx.plot(ks, al["Box"].loc[ks].to_numpy(), color=COL["Box"], lw=1.3, marker="^", ms=3.4,
             markeredgecolor="white", markeredgewidth=0.4, label=r"$\ell_\infty$ box", zorder=3)
-    bx.plot(ks, rad.loc[ks].to_numpy() * np.sqrt(ks), color=COL["Box"], lw=0.9, ls=(0, (3, 2)), zorder=2)
-    bx.text(78, 0.192, r"box cap $B\sqrt{k}$", color=INK2, fontsize=6.3, ha="left", va="top")
+    bx.plot(ks, rad.loc[ks].to_numpy() * np.sqrt(ks), color=COL["Box"], lw=0.9, ls=(0, (1.5, 1.5)), zorder=2)
+    bx.text(20, 0.192, r"box cap $B\sqrt{k}$", color=COL["Box"], fontsize=6.3, ha="right", va="top")
     bx.set_xscale("log", base=2)
     bx.set_xticks([1, 4, 16, 64, 196])
     bx.set_xticklabels(["1", "4", "16", "64", "196"])
@@ -157,7 +158,8 @@ def fig_sweep(e1, e2, geom):
     bx.set_xlabel(r"shortcut support $k$")
     bx.set_ylabel(r"alignment $\bar a$")
     bx.set_title("(b) alignment with shortcut", loc="left", color=INK)
-    bx.legend(frameon=False, loc="upper left", fontsize=6.0, handlelength=1.3, borderaxespad=0.1, labelspacing=0.25, handletextpad=0.4)
+    bx.legend(frameon=False, loc="lower right", ncol=2, fontsize=6.0, handlelength=1.3, borderaxespad=0.1,
+              labelspacing=0.25, handletextpad=0.4, columnspacing=0.8)
     _grid(bx)
 
     # (c) random orthogonal maps of one block or of the whole input, from k = 4
