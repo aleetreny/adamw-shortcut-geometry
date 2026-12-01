@@ -1,6 +1,6 @@
 # Spreading a Shortcut Can Reverse AdamW's Advantage over L2
 
-[Read the preprint (PDF)](https://aleetreny.github.io/adamw-shortcut-geometry/paper/preprint.pdf)
+[arXiv:2611.39920](https://arxiv.org/abs/2611.39920) · [PDF](https://arxiv.org/pdf/2611.39920)
 
 ## The same shortcut, spread out
 
@@ -67,12 +67,15 @@ The [anonymous OPT version](paper/opt2027_submission.pdf) uses the official OPT 
 ## Citation
 
 ```bibtex
-@misc{treny2026adamwshortcuts,
-  author       = {Treny Ortega, Alejandro},
-  title        = {Spreading a Shortcut Can Reverse {AdamW}'s Advantage over {L2}},
-  year         = {2026},
-  howpublished = {Preprint},
-  url          = {https://aleetreny.github.io/adamw-shortcut-geometry/paper/preprint.pdf}
+@article{trenyortega2026adamwshortcuts,
+  author        = {Treny Ortega, Alejandro},
+  title         = {Spreading a Shortcut Can Reverse {AdamW}'s Advantage over {L2}},
+  journal       = {arXiv preprint arXiv:2611.39920},
+  year          = {2026},
+  eprint        = {2611.39920},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2611.39920}
 }
 ```
 
